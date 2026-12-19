@@ -1,8 +1,9 @@
-/* Shared museum turntable. Poses and topology come from the 5.7 game. */
+/* Shared museum turntable. Poses and topology come from the 5.9 game. */
 (()=>{
 'use strict';
 const base=window.GW, extra=window.GWExtras, T=base.T;
-const records=[...base.entries,...extra.entries];
+// 不改变旧编号与收藏键。新品优先展示，原有分类内的顺序保持不变。
+const records=[...base.entries.filter(e=>e.new59),...base.entries.filter(e=>!e.new59),...extra.entries];
 const data=new Map(records.map(e=>[e.id,e]));
 const V=()=>new T.Vector3();
 const ease=t=>1-Math.pow(1-t,4);
@@ -20,14 +21,15 @@ function rig(id,skin=0,fast=false){
  const elevation=map?.96:gear?.10:badge?.15:id==='prop-portal'?.51:id==='prop-lift'?.28:.20;
  const yaw=map?.31:gear?0:badge?-.28:id==='prop-lift'?-.20:id==='prop-torch'?0:-.32;
  const n=+id.slice(6);
- const zoom=map?.76:gear?1:badge?1.01:({'prop-gift':.85,'prop-lift':.86,'prop-bait':.91,'prop-locker':.94,'prop-terminal':.94})[id] || (n===6?.92:n>=16&&n<=19?[.90,.87,.89,.83][n-16]:n>=20&&n<=23?.94:n>=24&&n<=26?[.89,.84,.86][n-24]:n>=27&&n<=31?.94:n>=32&&n<=39?.95:1);
+ const zoom=n>=51&&item.category==="chair"?.94:map?.76:gear?1:badge?1.01:({'prop-gift':.85,'prop-lift':.86,'prop-bait':.91,'prop-locker':.94,'prop-terminal':.94})[id] || (n===6?.92:n>=16&&n<=19?[.90,.87,.89,.83][n-16]:n>=20&&n<=23?.94:n>=24&&n<=26?[.89,.84,.86][n-24]:n>=27&&n<=31?.94:n>=32&&n<=39?.95:1);
  return {id,skin,item,library,node,root,elevation,yaw,scale,zoom,extent}
 }
 function lightStage(){
  const scene=new T.Scene();
- scene.add(new T.HemisphereLight(0xfff4fc,0xf1bcff,1.42));
+ scene.add(new T.HemisphereLight(0xfff6f0,0xb4b3ef,1.27));
  function key(color,power,x,y,z){const l=new T.DirectionalLight(color,power);l.position.set(x,y,z);scene.add(l);return l}
- key(0xfff4eb,2.04,-3.5,5.8,4.3);
+ key(0xfff6e9,2.32,-3.9,5.6,4.7);
+ key(0xb4e9ff,.46,4.5,1,3.7);
  const side=key(0x67cbff,3.2,3.4,2.5,-3.8);
  const rim=key(0xff85da,2.9,-3,.6,-2.8);
  scene.userData.lights=[side,rim];return scene

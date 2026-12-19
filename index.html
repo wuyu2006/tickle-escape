@@ -1,13 +1,13 @@
 <!DOCTYPE html>
 <html lang="zh-CN"><head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>逃离挠痒痒椅工厂 · 末班电梯 5.7 ｜ 笑能工业官方网站</title>
-<meta name="description" content="欢迎来到笑能工业。观看《末班电梯》实时宣传片，探索机械椅与道具 3D 图鉴，或直接开始一场第一人称潜行逃脱。">
+<title>逃离挠痒痒椅工厂 · 特殊巡逻 5.9 ｜ 笑能工业官方网站</title>
+<meta name="description" content="欢迎来到笑能工业。查看 63 款机械椅的 3D 模型和应对方法。15 款特殊椅，每局随机出场 3 款，赶在封锁前登上电梯！">
 <meta name="theme-color" content="#100b26"><link rel="icon" href="assets/mark.svg">
-<link rel="stylesheet" href="assets/site.css">
+<link rel="stylesheet" href="assets/site.css?v=5.9.1">
 <link rel="preload" as="image" href="assets/stage.webp">
-<script defer src="assets/models.js"></script><script defer src="assets/extras.js"></script>
-<script defer src="assets/studio.js"></script><script defer src="assets/site.js"></script>
+<script defer src="assets/models.js?v=5.9.1"></script><script defer src="assets/extras.js"></script>
+<script defer src="assets/studio.js?v=5.9.1"></script><script defer src="assets/site.js?v=5.9.1"></script>
 </head>
 <body>
 <svg aria-hidden="true" width="0" height="0" style="position:absolute"><defs>
@@ -59,22 +59,22 @@
   <div class="platform" id="platform">
    <div class="orbit" aria-hidden="true"><i></i><i></i><i></i><i></i><b></b><b></b></div>
    <div class="base" aria-hidden="true"></div>
-   <img id="poster" src="assets/peach.webp" alt="">
+   <img id="poster" src="assets/radar-fox.webp" alt="">
    <canvas id="model" title="拖动旋转，点击查看图鉴" tabindex="0" aria-label="拖动旋转机械椅，轻点查看图鉴"></canvas>
    <svg class="shard s1"><use href="#star"/></svg><svg class="shard s2"><use href="#star"/></svg><svg class="shard s3"><use href="#star"/></svg>
   </div>
   <div class="cast">
    <button id="prevSeat" class="circle" aria-label="上一款机械椅"><svg><use href="#left"/></svg></button>
-   <div class="cast-name"><button id="heroName" title="打开 3D 图鉴">桃桃兔</button><div id="dots" aria-label="切换机械椅"></div></div>
+   <div class="cast-name"><button id="heroName" title="打开 3D 图鉴">雷达狐</button><span id="heroRole">射击侦测</span><div id="dots" role="group" aria-label="切换机械椅"></div></div>
    <button id="nextSeat" class="circle" aria-label="下一款机械椅"><svg><use href="#right"/></svg></button>
   </div>
  </div>
  <div class="hero-copy">
   <h1><img src="assets/title.svg" alt="逃离挠痒痒椅工厂" width="700" height="300">
-   <span class="patch"><b>V5.7</b><i></i>末班电梯</span>
+   <span class="patch"><b>V5.9</b><i></i>特殊巡逻</span>
   </h1>
   <div class="subtitle" lang="en">ESCAPE THE TICKLE CHAIR FACTORY</div>
-  <p>躲开失控的机械椅，赶上逃离工厂的末班电梯！</p>
+  <p><a href="#special" id="seeSpecial">15 款特殊椅</a>，每局随机出场 3 款。躲开它们，赶上末班电梯！</p>
   <div class="calls">
    <a class="primary" href="game.html#play" target="_blank" rel="noopener"><svg><use href="#pad"/></svg>开始游戏</a>
    <button class="watch glass" data-watch><svg><use href="#video"/></svg>观看宣传片</button>
@@ -112,7 +112,7 @@
     <a class="glass" href="game.html#prepare" target="_blank" rel="noopener">自选开局<svg><use href="#external"/></svg></a>
   </div>
   <div id="guideTabs" class="tabs" aria-label="指南分类">
-   <button aria-pressed="true">撤离流程</button><button>模式与难度</button><button>键鼠操作</button><button>触屏操作</button>
+   <button aria-pressed="true">撤离流程</button><button>模式难度</button><button>键鼠操作</button><button>触屏操作</button><button>特殊巡逻</button>
   </div>
   <div class="guide-body" id="guideText"></div>
   <div class="banner"><img src="assets/locations/pack.webp" alt="" loading="lazy">
@@ -125,7 +125,7 @@
 </main>
 <footer>
  <a href="#home" class="brand"><img src="assets/mark.svg" alt=""><span>笑能工业<small>GIGGLE WORKS</small></span></a>
- <span class="edition">逃离挠痒痒椅工厂　·　5.7 末班电梯</span>
+ <span class="edition">逃离挠痒痒椅工厂　·　5.9 特殊巡逻</span>
  <div><a href="game.html" target="_blank" rel="noopener">游戏主菜单 <svg><use href="#external"/></svg></a>
  <a href="#home" class="circle" aria-label="回到顶部"><svg><use href="#up"/></svg></a></div>
 </footer>

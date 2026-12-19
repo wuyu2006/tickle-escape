@@ -12591,6 +12591,7 @@ function crewWorkshop(key,soft,build){
     }
     build(layer,oval,tube,cut,star,ring);
     for(const part of layers)part.end();
+    if(typeof key==="string"&&key.startsWith("special59-"))finishSeat59(root);
     library.set(id,root)
   }
   return library.get(id).clone()
@@ -14366,7 +14367,7 @@ function makeTheater52(){
    // 摄影机围绕演员走弧线，手动旋转不改变整段动作的时间。
    const close=S(1.18,2.99,t)*(1-S(.4,1.93,e));
    // 预先量得各椅子冠饰高度，取景在相邻片段间保持平滑。
-   const crown=[2.80,2.46,2.46,2.34,2.56,2.64,2.66,2.61,2.64,2.62,2.48,2.64,2.89,2.70,2.65,2.62,2.28,2.30,2.25,2.22,2.91,2.89,2.88,2.90,2.46,2.43,2.36,2.68,2.55,2.49,2.57,2.56,2.55,2.48,2.46,2.6,2.49,2.52,2.54,2.48,2.73,2.7,2.81,2.73,2.72,2.77,2.85,2.81,2.65,2.75,2.8,2.62,2.59,2.67,2.64,2.55,2.54,2.43,2.53,2.83,2.45,2.7,2.47][id];
+   const crown=[2.80,2.46,2.46,2.34,2.56,2.64,2.66,2.61,2.64,2.62,2.48,2.64,2.89,2.70,2.65,2.62,2.28,2.30,2.25,2.22,2.91,2.89,2.88,2.90,2.46,2.43,2.36,2.68,2.55,2.49,2.57,2.56,2.55,2.48,2.46,2.6,2.49,2.52,2.54,2.48,2.73,2.7,2.81,2.73,2.72,2.77,2.85,2.81,2.65,2.75,2.8,2.64,2.64,2.7,2.77,2.61,2.61,2.45,2.57,2.78,2.47,2.72,2.5][id];
    const tall=max(-.11,crown+scale*raise-2.8);
    const pan=Ee(abs(d.yaw)*.58)+Ee(d.tilt)*.41;
    const sweep=(t-3)/(d.out-3);
@@ -16010,6 +16011,60 @@ function frameSpecial59(g,scene){
   }
 }
 
+// 特殊款的烤漆、软包与金属部件分开处理。只在创建模板时烘焙一次近处的遮蔽，
+// 展台、对局与停机回放共用顶点色，不增加每帧的阴影贴图或绘制批次。
+function finishSeat59(root){
+  const size=48,plane=size*size,volume=new Float32Array(size*plane);
+  const parts=[],surfaces=new Map();
+  root.updateMatrixWorld(true);
+  root.traverse(mesh=>{
+    if(!mesh.isMesh||mesh.material.isMeshBasicMaterial)return;
+    const name=mesh.parent.name;
+    const style=name==="seat"?"soft":name==="float"?"metal":name==="face"||name==="tail"?"shell":"trim";
+    if(!surfaces.has(style)){
+      const mat=mesh.material.clone();
+      const [roughness,metalness]={soft:[.57,.04],metal:[.37,.29],shell:[.36,.075],trim:[.31,.19]}[style];
+      mat.roughness=roughness;mat.metalness=metalness;surfaces.set(style,mat)
+    }
+    mesh.material=surfaces.get(style);
+    const {position,normal,color}=mesh.geometry.attributes;
+    const points=new Float32Array(position.count*6);
+    const p=new kt.Vector3,n=new kt.Vector3;
+    for(let i=0,j=0;i<position.count;i++,j+=6){
+      p.fromBufferAttribute(position,i).applyMatrix4(mesh.matrixWorld);
+      n.fromBufferAttribute(normal,i).transformDirection(mesh.matrixWorld);
+      const x=points[j]=24+p.x*12,y=points[j+1]=6+p.y*12,z=points[j+2]=24+p.z*12;
+      n.toArray(points,j+3);
+      const at=Math.round(x-.42*n.x)+size*Math.round(y-.42*n.y)+plane*Math.round(z-.42*n.z);
+      volume[at]=1
+    }
+    parts.push([points,color.array])
+  });
+  // 两次可分离模糊，让灯带、关节与靠垫之间的接触阴影平滑过渡。
+  for(let pass=0;pass<2;pass++)for(const stride of [1,size,plane]){
+    const copy=volume.slice();
+    for(let i=stride;i<volume.length-stride;i++)
+      volume[i]=.5*copy[i]+.25*(copy[i-stride]+copy[i+stride])
+  }
+  function sample(x,y,z){
+    const i=Math.floor(x),j=Math.floor(y),k=Math.floor(z);
+    if(i<0||i>=size-1||j<0||j>=size-1||k<0||k>=size-1)return 0;
+    const a=i+j*size+k*plane,b=a+plane,u=x-i,v=y-j,w=z-k;
+    return (1-w)*((1-v)*Kn(volume[a],volume[a+1],u)+v*Kn(volume[a+size],volume[a+size+1],u))
+      +w*((1-v)*Kn(volume[b],volume[b+1],u)+v*Kn(volume[b+size],volume[b+size+1],u))
+  }
+  for(const [pts,tint] of parts){
+    for(let i=0,j=0;i<pts.length;i+=6,j+=3){
+      const x=pts[i],y=pts[i+1],z=pts[i+2],nx=pts[i+3],ny=pts[i+4],nz=pts[i+5];
+      const close=sample(x+1.18*nx,y+1.18*ny,z+1.18*nz);
+      const far=sample(x+2.64*nx,y+2.64*ny,z+2.64*nz);
+      const shade=Math.min(.58,.63*close+.40*far);
+      const gain=1.025+.095*ny-.095*Ee((12-y)/5);
+      tint[j]*=gain*(1-shade);tint[j+1]*=gain*(1-.97*shade);tint[j+2]*=gain*(1-.81*shade)
+    }
+  }
+}
+
 // 特殊款沿用工坊的合并网格与停机骨架。每种外壳只建一次，动作在各自的副本上播放。
 function specialChair59(id,soft=false){
   const {PI,sin,cos}=Math,sides=[-1,1],milk=0xfff9e9,ink=0x282039,blush=0xff8f9e,gold=0xffc348;
@@ -16041,272 +16096,757 @@ function specialChair59(id,soft=false){
       }
       disc(p,accent,0,0,.015,.041,.063);
     }
-    // 软垫包边、轮毂、后舱与扶手前端的专用工具。
-    o(base,edge,0,.259,-.036,1.56,.239,1.26,0,.42);
-    o(base,light,0,.342,-.021,1.604,.083,1.319,0,.43,true);
-    o(base,trim,0,.435,0,1.642,.188,1.36,0,.44);
-    o(seat,coat,0,1.032,-.394,1.46,1.425,.572,0,.53,false,-.128);
-    o(seat,edge,0,.552,.049,1.554,.254,1.411,0,.47);
-    o(seat,accent,0,.624,.084,1.437,.177,1.403,0,.47);
-    o(seat,pad,0,.679,.106,1.372,.245,1.349,0,.52);
-    o(seat,pad,0,1.054,-.209,1.155,.915,.336,0,.55,false,-.163);
-    for(let i=-1;i<=1;i++)o(seat,id===57&&!i?edge:coat,0,1.05+.152*i,-.051-i*.026,.968,.15,.125,0,.67,false,-.17);
-    o(seat,trim,0,1.017,-.707,1.138,.765,.163,0,.59);
-    o(seat,edge,0,1.144,-.781,.699,.325,.099,0,.61);
-    for(let j=-1;j<=1;j++)o(seat,light,0,1.138+j*.076,-.829,.457-j*j*.126,.033,.032,0,.59,true);
-    o(seat,trim,0,.493,.746,.468,.209,.106,0,.58);
-    for(let j=-1;j<=1;j++)o(seat,j?light:accent,j*.124,.494,.802,.077,.081,.029,PI/4,.53,true);
-    for(const k of sides){
-      const arm=part("paw"+k,seat,.666*k,.816,-.322);
-      for(const z of [.418,-.469]){
-        disc(base,ink,.57*k,.197,z,.194,.245,"x");
-        disc(base,coat,.703*k,.197,z,.151,.066,"x");
-        disc(base,edge,.74*k,.197,z,.104,.034,"x");
-        disc(base,accent,.764*k,.197,z,.061,.025,"x");
+    // 座垫的车线、侧翼和脚踏都装在原骨架上。工具随前臂伸缩，轮罩留在底盘上。
+    const sporty=[51,52,54,57].includes(id),royal=[53,55,59,62].includes(id);
+    const brass=royal?gold:accent,seatTone=sporty?edge:royal?trim:coat;
+    const polygon=(n,r,start=0)=>Array.from({length:n},(_,j)=>{
+      const a=start+j*PI*2/n;return [r*sin(a),r*cos(a)]
+    });
+    // 两道镶边夹住座垫，前缘向上翻，露出下方的配色腰线。
+    o(base,edge,0,.246,-.04,1.537,.247,1.252,0,.41);
+    o(base,light,0,.329,-.047,1.641,.085,1.347,0,.42,true);
+    o(base,trim,0,.418,-.033,1.712,.192,1.439,0,.45);
+    o(seat,edge,0,.536,.036,1.626,.261,1.428,0,.45);
+    o(seat,brass,0,.604,.077,1.418,.164,1.444,0,.429);
+    o(seat,seatTone,0,.639,.094,1.34,.152,1.424,0,.478);
+    o(seat,pad,0,.689,.104,1.269,.229,1.409,0,.544);
+    line(seat,coat,.014,[[-.412,.772,.591],[-.34,.782,.664],[0,.784,.695],[.34,.782,.664],[.412,.772,.591]]);
+    o(seat,coat,0,1.035,-.419,1.442,1.435,.56,0,.515,false,-.125);
+    o(seat,brass,0,1.077,-.249,1.254,.997,.339,0,.496,false,-.17);
+    o(seat,seatTone,0,1.078,-.211,1.174,.954,.344,0,.509,false,-.17);
+    if(sporty){
+      // 赛车桶椅的拼色斜纹，蜜蜂的条带延续到靠背。
+      for(let j=0;j<3;j++)for(const k of sides){
+        const stripe=id===57?(j===1?edge:coat):j===1?brass:pad;
+        o(seat,stripe,k*.235,.875+.154*j,.005-.025*j,.526,.152,.129,.276*k,.539,false,-.168)
       }
-      o(seat,trim,k*.666,.619,-.022,.462,.463,1.234,0,.53);
-      o(seat,edge,k*.666,.755,-.02,.431,.317,1.168,0,.51);
-      o(arm,coat,0,.042,.409,.445,.411,1.19,0,.55,false,-.036);
-      o(arm,pad,0,.183,.398,.461,.204,1.131,0,.62,false,-.034);
-      disc(arm,edge,k*.221,.067,.139,.154,.073,"x");
-      disc(arm,accent,k*.264,.067,.139,.109,.036,"x");
-      disc(arm,light,k*.29,.067,.139,.061,.026,"x",true);
-      for(let j=0;j<3;j++)o(arm,edge,k*.22,.071,.421+j*.09,.026,.129,.035,0,.56,false,.3);
-      disc(arm,edge,0,.087,.969,.226,.141);
-      disc(arm,trim,0,.087,1.047,.198,.089);
-      ring(arm,light,0,.087,1.088,.172,.015,"z",true);
-      if(id===52){
-        propeller(part("fan"+k,arm,0,.087,1.105),.158);
-      }else if(id===54){
-        for(let j=0;j<4;j++)ring(arm,j%2?gold:edge,0,.087,1.102+.049*j,.122,.027);
-        o(arm,accent,0,.096,1.313,.398,.413,.318,0,.7);
-        o(arm,accent,-k*.163,.033,1.312,.172,.24,.221,k*.28);
-        star(arm,milk,0,.1,1.476,.083)
-      }else if(id===59){
-        diamond(arm,gold,0,.087,1.102,.141);
-        diamond(arm,light,0,.087,1.131,.083)
-      }else if(id===58||id===60){
-        disc(arm,pad,0,.087,1.105,.125,.037);
-        for(let j=0;j<5;j++)disc(arm,edge,.08*sin(j*2*PI/5),.087+.08*cos(j*2*PI/5),1.125,.028,.018);
-        dot(arm,accent,0,.087,1.132,.041)
-      }else if(id===62){
-        disc(arm,pad,0,.087,1.099,.15,.034);
-        ring(arm,trim,0,.087,1.117,.095,.013);
-        dot(arm,accent,0,.087,1.117,.049)
+    }else if(royal){
+      // 贝壳形扇面，绗缝从靠腰向肩部散开。
+      for(let j=-2;j<=2;j++){
+        const a=Math.abs(j);
+        o(seat,j===0&&id===59?light:pad,.192*j,1.054-.018*a,-.018-.02*a,
+          .209,.618-.054*a,.19,-j*.122,.648,false,-.203);
+        if(a===1)dot(seat,brass,.188*j,1.015,.067,.032)
+      }
+    }else{
+      // 蒸汽软包和深色压缝，腰枕与肩枕各自鼓起。
+      for(let j=0;j<2;j++)for(let i=-1;i<=1;i++)
+        o(seat,pad,i*.326,.919+j*.246,-.007-.043*j,.341,.255,.161,0,.52,false,-.156);
+      for(const k of sides)disc(seat,brass,k*.163,1.043,.044,.046,.058)
+    }
+    // 背部散热窗与两侧护肩。
+    o(seat,trim,0,1.008,-.707,1.18,.801,.177,0,.55,false,-.09);
+    o(seat,edge,0,1.159,-.787,.728,.341,.119,0,.55,false,-.09);
+    for(let j=-1;j<=1;j++)o(seat,light,0,1.158+j*.082,-.85-j*.008,.516-j*j*.132,.034,.042,0,.59,true);
+    for(const k of sides){
+      const wing=sporty?-.298:royal?-.174:.081;
+      o(seat,trim,k*.643,1.048,-.264,royal?.373:.333,.851,.497,wing*k,.541,false,-.166);
+      o(seat,coat,k*.618,1.083,-.134,.305,.733,.417,wing*k,.657,false,-.184);
+      line(seat,royal?gold:pad,.023,[[k*.508,.841,.092],[k*.537,1.088,.085],[k*(.523-wing*.22),1.34,.019]]);
+      // 胎肩露出轮罩，两层轮毂之间留一圈暗色凹槽。
+      for(const z of [.443,-.467]){
+        const r=sporty?.215:.201;
+        disc(base,ink,.646*k,r,z,r,.278,"x");
+        disc(base,edge,.774*k,r,z,r+.005,.057,"x");
+        disc(base,royal?gold:pad,.805*k,r,z,r*.786,.028,"x");
+        disc(base,trim,.823*k,r,z,r*.644,.024,"x");
+        disc(base,brass,.847*k,r,z,.071,.039,"x");
+        if(!soft)disc(base,edge,.869*k,r,z,.031,.008,"x");
+        o(base,coat,k*.668,.419,z,.449,.19,.531,0,.563)
+      }
+      // 两节铰链连接防撞条和独立的防滑踏板。
+      const stepX=k*(sporty?.306:royal?.321:.291),stepZ=sporty?.79:.76;
+      o(base,edge,stepX,.231,.616,.186,.147,.413,0,.38,false,.31);
+      o(base,edge,stepX,.137,stepZ,.531,.126,.476,0,royal?.7:.415,false,-.107,-k*.075);
+      o(base,sporty?coat:brass,stepX,.194,stepZ+.005,.51,.104,.454,0,royal?.7:.435,false,-.107,-k*.075);
+      o(base,royal?pad:seatTone,stepX,.231,stepZ,.432,.091,.383,0,.528,false,-.125,-k*.075);
+      for(let j=-1;j<=1;j++)base.b(royal?trim:light,stepX+j*.091,.273,stepZ+.031,.032,.014,.211,-k*.075,!royal,0,-.125);
+      o(seat,trim,k*.677,.618,-.023,.483,.433,1.214,0,.51);
+      o(seat,edge,k*.697,.744,-.024,.461,.331,1.176,0,.481);
+      o(seat,coat,k*.902,.64,.021,.091,.198,.891,0,.53,false,sporty?-.076:.042);
+      line(seat,brass,.028,[[k*.845,.521,-.477],[k*.915,.514,-.257],[k*.94,.522,.248],[k*.844,.567,.548]]);
+      o(seat,edge,k*.681,.524,.583,.342,.206,.207,0,.49);
+      o(seat,light,k*.68,.519,.681,.212,.074,.054,0,.47,true);
+    }
+    // 前保险杠中央是每款的识别纹样，袋鼠在这里装口袋。
+    if(id===54){
+      o(seat,trim,0,.449,.78,.894,.394,.177,0,.708);
+      o(seat,accent,0,.437,.834,.812,.333,.179,0,.695);
+      line(seat,pad,.034,[[-.392,.559,.873],[-.262,.534,.912],[0,.495,.938],[.262,.534,.912],[.392,.559,.873]]);
+      disc(seat,edge,0,.418,.926,.097,.057);
+      star(seat,gold,0,.418,.962,.08)
+    }else{
+      o(seat,royal?gold:coat,0,.456,.742,royal?.794:.913,.245,.153,0,royal?.708:.424);
+      o(seat,edge,0,.457,.804,royal?.711:.827,.179,.103,0,.53);
+      if(id===51||id===60||id===62){
+        for(let j=-4;j<=4;j++){
+          const level=id===51?.043+(j===0?.098:Math.abs(j)===1?.052:0):.089+.046*sin(j*1.6+id);
+          seat.b(j%3?light:brass,.076*j,.455,.859,.042,level,.02,0,true)
+        }
+      }else if(id===52||id===57){
+        for(const k of sides)for(let j=0;j<2;j++)
+          cut(seat,j?light:accent,0,.456,.857,[[.061,.065],[.143,0],[.061,-.065],[.132,-.065],[.216,0],[.132,.065]].map(([x,y])=>[k*(x+j*.141),y]),.018,true)
       }else{
-        star(arm,id===53?milk:accent,0,.087,1.104,.124,k*.18)
+        for(const k of sides)o(seat,light,k*.207,.457,.855,.174,.032,.022,0,.46,true);
+        if(id===59||id===53)diamond(seat,brass,0,.458,.862,.137);
+        else if(id===55)star(seat,gold,0,.458,.86,.132);
+        else if(id===58)cut(seat,accent,0,.456,.862,polygon(6,.119),.027,true);
+        else disc(seat,accent,0,.458,.851,.11,.052);
+        if(id!==55)dot(seat,light,0,.46,.883,.05,true)
+      }
+    }
+    for(const k of sides){
+      const arm=part("paw"+k,seat,.666*k,.816,-.322),ay=.088;
+      // 伸缩滑轨、护套与转轴。扶手外侧的弧线在斜视时也能辨认。
+      o(arm,trim,0,.035,.367,.453,.384,1.137,0,.518,false,-.051);
+      o(arm,coat,0,.079,.361,.489,.318,1.102,0,.556,false,-.048);
+      o(arm,seatTone,0,.165,.343,.467,.176,.992,0,.544,false,-.036);
+      o(arm,pad,0,.216,.346,.44,.181,.922,0,.617,false,-.039);
+      disc(arm,edge,k*.231,.068,.103,.185,.078,"x");
+      disc(arm,brass,k*.278,.068,.103,.147,.034,"x");
+      disc(arm,trim,k*.3,.068,.103,.107,.031,"x");
+      disc(arm,light,k*.324,.068,.103,.059,.027,"x",true);
+      if(sporty){
+        for(let j=0;j<3;j++)o(arm,j===2?brass:edge,k*.237,.066,.38+j*.105,.042,.17,.062,0,.492,false,-.361)
+      }else{
+        line(arm,royal?gold:edge,.022,[[k*.237,.136,.251],[k*.252,.034,.415],[k*.246,.078,.581],[k*.212,.13,.741]]);
+        dot(arm,brass,k*.251,.104,.586,.048)
+      }
+      disc(arm,edge,0,ay,.823,.215,.174);
+      disc(arm,brass,0,ay,.876,.227,.042);
+      if(id===51){
+        // 扇形扫描波和偏心信标。
+        o(arm,trim,0,ay,.978,.522,.439,.281,0,.434);
+        o(arm,edge,0,ay,1.085,.465,.383,.121,0,.471);
+        for(const r of [.105,.175]){
+          line(arm,light,.017,Array.from({length:9},(_,j)=>{
+            const a=(j-4)*.272;return [r*sin(a),ay-.087+r*cos(a),1.159]
+          }),true)
+        }
+        dot(arm,accent,0,ay-.086,1.155,.042,true);
+        o(arm,accent,k*.172,ay+.211,.98,.069,.084,.159,0,.53)
+      }else if(id===52){
+        // 涡扇、进风唇口和导流翼。
+        disc(arm,trim,0,ay,.967,.241,.249);
+        disc(arm,edge,0,ay,1.092,.237,.054);
+        ring(arm,light,0,ay,1.122,.216,.024,"z",true);
+        propeller(part("fan"+k,arm,0,ay,1.147),.203);
+        o(arm,accent,k*.235,ay+.081,.955,.152,.266,.29,-k*.401,.58,false,.306)
+      }else if(id===53){
+        // 六棱冰晶喷口，雪花从深色内衬上浮起。
+        cut(arm,trim,0,ay,.981,polygon(6,.281),.187);
+        cut(arm,light,0,ay,1.087,polygon(6,.253),.052,true);
+        cut(arm,edge,0,ay,1.12,polygon(6,.213),.034);
+        for(let j=0;j<6;j++){
+          const a=j*PI/3,x=sin(a),y=cos(a);
+          arm.b(pad,.083*x,ay+.083*y,1.15,.027,.163,.019,0,true,-a);
+          for(const s of sides)arm.b(light,.12*x+s*.024*y,ay+.12*y-s*.024*x,1.149,.022,.081,.021,0,true,-a-.704*s)
+        }
+        dot(arm,accent,0,ay,1.154,.044)
+      }else if(id===54){
+        // 弹簧拳套，螺旋钢丝绕着收缩杆。
+        disc(arm,edge,0,ay,1.009,.093,.258);
+        line(arm,gold,.026,Array.from({length:29},(_,j)=>{
+          const a=j*PI/4;return [.145*sin(a),ay+.145*cos(a),.892+j*.009]
+        }));
+        o(arm,trim,0,ay,1.151,.418,.391,.157,0,.432);
+        o(arm,accent,0,ay+.031,1.319,.479,.463,.382,0,.665);
+        o(arm,accent,-k*.205,ay-.055,1.319,.204,.287,.27,k*.412,.816);
+        line(arm,pad,.016,[[-.171,ay+.041,1.477],[0,ay+.025,1.513],[.171,ay+.041,1.477]]);
+        star(arm,milk,0,ay+.116,1.508,.082)
+      }else if(id===55){
+        // 齿轮表壳与反拨指针。
+        disc(arm,trim,0,ay,.965,.214,.193);
+        for(let j=0;j<8;j++){
+          const a=j*PI/4;
+          arm.b(gold,.222*sin(a),ay+.222*cos(a),1.063,.091,.079,.113,0,false,-a)
+        }
+        disc(arm,gold,0,ay,1.087,.222,.117);
+        disc(arm,edge,0,ay,1.142,.19,.039);
+        disc(arm,pad,0,ay,1.163,.161,.028);
+        const dial=part("dial"+k,arm,0,ay,1.188);
+        dial.b(edge,.051*k,.031,0,.128,.031,.018,0,false,.557*k);
+        dial.b(edge,-.021*k,.059,.001,.03,.134,.018,0,false,.335*k);
+        dot(arm,accent,0,ay,1.199,.034)
+      }else if(id===56){
+        // 灯笼鱼的花瓣反光罩，中央装半球闪光灯。
+        for(let j=0;j<6;j++){
+          const a=j*PI/3;
+          o(arm,j%2?trim:accent,.178*sin(a),ay+.178*cos(a),.999,.166,.242,.269,-a,.722)
+        }
+        disc(arm,edge,0,ay,1.065,.196,.136);
+        ring(arm,pad,0,ay,1.137,.157,.023);
+        o(arm,light,0,ay,1.134,.279,.279,.241,0,1,true);
+        dot(arm,milk,-.046,ay+.062,1.227,.037,true)
+      }else if(id===57){
+        // 蜂巢式三联助推器，深浅相间的喷口。
+        cut(arm,edge,0,ay,.981,polygon(6,.28),.187);
+        cut(arm,coat,0,ay,1.081,polygon(6,.26),.045);
+        for(const [x,y] of [[0,.107],[-.096,-.054],[.096,-.054]]){
+          cut(arm,edge,x,ay+y,1.124,polygon(6,.105),.065);
+          cut(arm,accent,x,ay+y,1.157,polygon(6,.076),.038,true);
+          disc(arm,milk,x,ay+y,1.18,.032,.019,"z",true)
+        }
+      }else if(id===58){
+        // 线轮侧面缠线，正面是收束成一束的蛛网。
+        disc(arm,accent,0,ay,.992,.183,.222);
+        for(let j=0;j<3;j++)disc(arm,j%2?light:coat,0,ay,.94+j*.054,.19,.018);
+        disc(arm,edge,0,ay,1.111,.247,.068);
+        ring(arm,accent,0,ay,1.149,.224,.021);
+        for(let j=0;j<4;j++)arm.b(light,0,ay,1.154,.017,.413,.018,0,true,j*PI/4);
+        const web=polygon(8,.136);
+        line(arm,light,.011,[...web,web[0]].map(([x,y])=>[x,ay+y,1.159]),true);
+        dot(arm,accent,0,ay,1.166,.057)
+      }else if(id===59){
+        // 对称金框和分色棱镜，各块切面共用一条中脊。
+        const kite=[[0,.302],[.223,.025],[0,-.272],[-.223,.025]];
+        cut(arm,edge,0,ay,.989,kite,.219);
+        cut(arm,gold,0,ay,1.095,kite.map(([x,y])=>[x*.927,y*.936]),.064);
+        for(const s of sides){
+          cut(arm,s===k?light:coat,0,ay,1.153,[[0,.205],[.149*s,.019],[0,-.021]],.048,true);
+          cut(arm,s===k?coat:trim,0,ay,1.153,[[0,-.187],[.149*s,.019],[0,-.021]],.048)
+        }
+        diamond(arm,milk,0,ay,1.193,.075)
+      }else if(id===60){
+        // 双卷盘，回放键与卷带窗。
+        o(arm,trim,0,ay,.981,.528,.443,.312,0,.425);
+        o(arm,pad,0,ay,1.113,.457,.411,.093,0,.475);
+        disc(arm,edge,0,ay+.034,1.16,.158,.037);
+        disc(arm,accent,0,ay+.034,1.185,.11,.032);
+        const reel=part("reel"+k,arm,0,ay+.034,1.206);
+        for(let j=0;j<5;j++){
+          const a=j*PI*.4;
+          disc(reel,edge,.076*sin(a),.076*cos(a),0,.026,.016)
+        }
+        dot(arm,pad,0,ay+.034,1.206,.033);
+        for(const x of [-.036,.036])cut(arm,trim,x,ay-.151,1.164,[[.032,.035],[.032,-.035],[-.032,0]],.013)
+      }else if(id===61){
+        // 灯塔的条纹聚光筒与半包围遮光檐。
+        for(let j=0;j<3;j++)disc(arm,j===1?trim:pad,0,ay,.926+j*.075,.207+j*.013,.077);
+        disc(arm,accent,0,ay,1.134,.244,.07);
+        disc(arm,edge,0,ay,1.175,.206,.058);
+        o(arm,light,0,ay,1.206,.352,.352,.129,0,1,true);
+        ring(arm,milk,0,ay,1.251,.113,.012);
+        o(arm,accent,0,ay+.221,1.145,.393,.078,.294,0,.557,false,.099)
+      }else{
+        // 双面鼓的拉索、鼓箍和压皮铆钉。
+        disc(arm,trim,0,ay,1.004,.203,.237);
+        for(let j=0;j<8;j++){
+          const a=j*PI/4,b=a+PI/4;
+          line(arm,pad,.013,[[.22*sin(a),ay+.22*cos(a),.9],[.22*sin(b),ay+.22*cos(b),1.117]]);
+          disc(arm,edge,.211*sin(a),ay+.211*cos(a),1.166,.022,.022)
+        }
+        disc(arm,gold,0,ay,1.132,.247,.064);
+        disc(arm,pad,0,ay,1.168,.181,.033);
+        dot(arm,accent,-.039,ay-.049,1.188,.054);
+        arm.b(accent,.001,ay+.019,1.195,.034,.153,.026);
+        arm.b(accent,.032,ay+.078,1.196,.095,.041,.025,0,false,-.32)
       }
     }
 
-    // 脸部结构随动物改变，眼皮独立控制，停机时不压扁头部。
-    const beak=id===52||id===59||id===61,snout=[51,53,54,55,62].includes(id);
-    o(head,coat,0,0,0,1.47,.855,.891,0,.716);
-    if(id===56||id===60)o(head,pad,0,-.159,.212,1.318,.533,.548,0,.79);
-    if(id===57)o(head,pad,0,-.048,.294,1.238,.686,.435,0,.85);
-    if(id===58)o(head,edge,0,.028,.293,1.283,.676,.437,0,.74);
+    // 按头型分别确定眼距、睫线和虹膜色。饰面为独立曲面，停机时只合上眼皮。
+    const [wide,tall,depth,round,eyeX,eyeY,eyeZ,ew,eh,iris,glow]=[
+      [1.422,.844,.908,.815,.273,.034,.498,.213,.242,0x107676,0x7dffe6],
+      [1.312,.957,.918,.704,.252,.011,.525,.195,.252,0x254aaa,0x85d9ff],
+      [1.283,.882,.918,.861,.271,.011,.465,.218,.263,0x5054ae,0xd9b2ff],
+      [1.245,.923,.903,.752,.242,.036,.452,.207,.224,0x8b402e,0xffbf65],
+      [1.415,.876,.892,.743,.268,.016,.473,.203,.239,0x22777d,0x7fffc9],
+      [1.495,.877,1.01,.866,.308,.036,.483,.225,.235,0x513898,0xc398ff],
+      [1.319,.929,.896,.834,.247,.036,.516,.215,.263,0x883a42,0xffb46b],
+      [1.459,.868,.898,.662,.288,.005,.516,.224,.264,0x8b327a,0xff97ca],
+      [1.238,.929,.884,.884,.246,.007,.483,.211,.249,0x154e9a,0x6ffaff],
+      [1.345,.702,.899,.746,.305,.501,.283,.215,.239,0x6444b3,0xffbded],
+      [1.437,.943,.865,.707,.297,.029,.566,.258,.283,0xac4121,0xffc843],
+      [1.507,.866,.904,.792,.291,.034,.453,.186,.204,0x693447,0xffb47a]
+    ][id-51];
+    const white=0xfffefe,navy=0x211b39,honey=0xffe28b;
+    const tiny=new kt.SphereGeometry(1,soft?6:10,soft?4:6);
+    const bead=(p,c,x,y,z,r,lit=false)=>p.add(tiny.clone().scale(r,r,r),c,x,y,z,0,0,0,lit);
+    // 沿两端连线弯折收尖，得到有厚度的耳廓、侧鳍、羽片和绒毛。
+    function plume(p,c,x,y,z,X,Y,Z,w,d,bend=0,lit=false){
+      const g=new kt.SphereGeometry(1,soft?8:14,soft?6:10),pos=g.attributes.position;
+      const length=Math.hypot(X-x,Y-y)||1,dx=(X-x)/length,dy=(Y-y)/length;
+      for(let n=0;n<pos.count;n++){
+        const t=(1+pos.getY(n))/2,arc=4*t*(1-t),scale=.71-.53*t;
+        const r=pos.getX(n)*scale*w+bend*arc;
+        pos.setXYZ(n,x+t*(X-x)+r*dy,y+t*(Y-y)-r*dx,z+t*(Z-z)+pos.getZ(n)*d*scale)
+      }
+      g.computeVertexNormals();
+      p.add(g,c,0,0,0,0,0,0,lit)
+    }
+    function screw(p,x,y,z,r=.027){
+      disc(p,edge,x,y,z,r,.024);
+      p.b(honey,x,y,z+.014,r*1.3,r*.34,.012,0,true,.74)
+    }
+    function twinkle(p,c,x,y,z,r){
+      cut(p,c,x,y,z,[[0,r],[.24*r,.21*r],[.81*r,0],[.24*r,-.21*r],[0,-r],[-.24*r,-.21*r],[-.81*r,0],[-.24*r,.21*r]],.012,true)
+    }
+    function cheek(k,x,y,z,w=.146){
+      o(head,id===58?0xf476bd:blush,x*k,y,z,w,.071,.046,k*.154,.942,true);
+      for(let i=-1;i<=1;i++)o(head,0xffd4c8,x*k+i*.03,y+.003,z+.022,.012,.032,.01,-.31,.895,true)
+    }
+    function bow(c){
+      for(const k of sides){
+        o(head,c,k*.148,-.375,.315,.282,.179,.146,k*.299,.65);
+        plume(head,trim,.013*k,-.353,.396,.208*k,-.339,.378,.048,.022);
+        plume(head,c,.038*k,-.368,.3,.183*k,-.544,.331,.118,.074,-.011*k)
+      }
+      o(head,gold,0,-.371,.393,.14,.14,.119,0,.716)
+    }
+    function beak(w){
+      o(head,0xe46229,0,-.119,.509,w*.795,.131,.17,0,.831);
+      o(head,ink,0,-.084,.521,w*.832,.078,.182,0,.85);
+      o(head,gold,0,-.055,.531,w,.142,.193,0,.827);
+      o(head,0xffec97,-.024,-.024,.614,w*.281,.024,.017,.226,.91,true)
+    }
+    function snout(w,z,nose,opened){
+      if(opened){
+        o(head,pad,0,-.151,z-.137,.275,.214,.237,0,.863);
+        o(head,ink,0,-.153,z-.044,.172,.152,.114,0,.882,true);
+        o(head,0xff7786,0,-.184,z+.002,.119,.066,.036,0,.939,true)
+      }
+      for(const k of sides){
+        o(head,pad,k*w*.264,-.081,z-.091,w*.608,.175,.171,0,.931);
+        line(head,ink,.011,[[0,-.054,z],[k*.052,-.111,z-.001],[k*w*.327,-.117,z-.005],[k*w*.413,-.088,z-.011]],true)
+      }
+      o(head,nose,0,-.03,z+.013,w*.383,.098,.097,0,.87);
+      o(head,milk,-.018,-.011,z+.058,.046,.016,.015,.216,.97,true)
+    }
+    o(head,coat,0,0,0,wide,tall,depth,0,round);
     for(const k of sides){
-      const a=k*(id===61?.286:.267),y=id===60?.528:.034,z=id===60?.244:id===61?.564:id===58||id===57?.511:id===56?.441:snout&&id!==51?.474:.492;
-      if(beak||id===51){
-        o(head,pad,.256*k,-.028,.302,.716,.617,.397,-k*.36,.884);
-        if(id===61){
-          disc(head,edge,a,y,.46,.249,.138);
-          ring(head,gold,a,y,.532,.213,.024);
-          disc(head,milk,a,y,.533,.188,.054)
-        }
-      }else if(snout){
-        o(head,pad,.248*k,-.094,.245,.668,.545,.492,k*.212,.876);
+      const x=eyeX*k,y=eyeY,z=eyeZ,cat=id===55,lined=id===58||id===56;
+      // 深色眼缘、半月虹膜、瞳孔和两点带方向的反光，避免单色眼珠。
+      if(lined)o(eyes,id===58?light:pad,x,y,z-.013,ew+.04,eh+.034,.081,0,.884,true);
+      o(eyes,navy,x,y,z,ew,eh,.088,0,.886,true);
+      o(eyes,iris,x,y-.011,z+.027,ew*.833,eh*.802,.059,0,.911,true);
+      o(eyes,glow,x,y-.054,z+.043,ew*.641,eh*.339,.031,0,.953,true);
+      o(eyes,navy,x,y+.012,z+.046,ew*(cat?.369:.643),eh*.617,.047,0,.942,true);
+      bead(eyes,white,x-ew*.148,y+eh*.191,z+.067,ew*.146,true);
+      bead(eyes,white,x+ew*.179,y-.029,z+.065,.014,true);
+      if(!soft)bead(eyes,white,x-.008,y-.07,z+.06,.009,true);
+      const lash=lined?light:ink;
+      if([51,53,55,57,59].includes(id)){
+        plume(eyes,ink,x+k*ew*.211,y+eh*.316,z+.023,x+k*ew*.772,y+eh*.466,z-.01,.043,.025,k*.019,true);
+        if(id===53||id===59)plume(eyes,ink,x+k*ew*.412,y+eh*.218,z+.016,x+k*ew*.725,y+eh*.222,z-.015,.029,.017,0,true)
       }
-      if(id===60){
-        line(head,coat,.071,[[.136*k,.239,0],[.207*k,.411,.04],[a,y,.073]]);
-        dot(head,trim,a,y,.09,.176);
-        dot(head,pad,a,y,.129,.145)
+      line(sleep,lash,.017,[[x-ew*.47,y+.014,z+.017],[x,y-.024,z+.035],[x+ew*.47,y+.014,z+.017]],true);
+      if(id===51||id===52||id===54||id===55||id===57||id===62){
+        const angle=([51,54,57].includes(id)?.315:-.207)*k;
+        o(head,id===52?trim:edge,x-.021*k,y+(id===54?.143:.16),z-(id===52?.028:id===57?.046:id===54?.044:.064),.129,.044,.057,angle,.918)
       }
-      const w=id===61?.224:id===60?.134:.168,h=id===60?.176:.211;
-      if(id===58)o(eyes,light,a,y,z-.014,w+.048,h+.048,.074,0,.89,true);
-      o(eyes,ink,a,y,z,w,h,.088,0,.872,true);
-      o(eyes,id===58?trim:0x98608d,a,y-h*.24,z+.037,w*.67,.048,.022,0,.93,true);
-      o(eyes,milk,a-.025,y+.04,z+.044,.059,.058,.021,0,1,true);
-      o(eyes,milk,a+.031,y-.014,z+.045,.027,.028,.014,0,1,true);
-      line(sleep,id===58?light:ink,.016,[[a-w*.51,y+.017,z+.046],[a,y-.023,z+.055],[a+w*.51,y+.018,z+.046]],true);
-      const bz=id===61?.415:id===60?.463:id===58?.492:.446;
-      o(head,blush,.439*k,id===61?-.213:-.103,bz,.158,.083,.059,-k*.129,.88,true);
-      if(snout){
-        o(head,pad,.082*k,-.081,.474,.221,.193,.184,0,.925);
-        line(head,ink,.011,[[0,-.05,.568],[k*.055,-.108,.566],[k*.12,-.092,.556]],true)
-      }
-      if(id===55||id===62)for(const j of [-1,1])
-        line(head,edge,.01,[[k*.472,-.093,.473],[k*.585,-.091+.044*j,.46],[k*.734,-.081+.085*j,.414]]);
     }
-    if(snout){
-      o(head,id===53?0xf45571:ink,0,-.028,.569,.143,.096,.091,0,.76,true);
-      dot(head,milk,-.018,-.012,.61,.014,true)
-    }else if(beak){
-      o(head,id===52?accent:gold,0,-.06,.507,id===52?.314:.192,.145,.208,0,.783);
-      o(head,0xf18239,0,-.126,.497,id===52?.24:.15,.091,.161,0,.828)
-    }else{
-      const lip=id===58?.512:id===57?.511:.481;
-      line(head,id===58?light:ink,.014,[[-.113,-.06,lip],[0,-.12,lip+.007],[.113,-.06,lip]],true)
-    }
-    // 头饰、耳朵和背部装置对应各自的技能。
-    if(id===51||id===55){
+
+    if(id===51){
+      // 雷达狐。两层耳廓和向外挑起的颊毛，帽徽本身是一枚可转动的指示器。
       for(const k of sides){
-        const w=id===51?.702:.606,h=id===51?.823:.699;
-        cut(head,edge,0,0,-.051,[[.221*k,.318],[w*k,h],[.73*k,.158]],.276);
-        cut(head,coat,0,0,.054,[[.249*k,.318],[(w-.026)*k,h-.068],[.694*k,.195]],.159);
-        cut(head,id===51?light:blush,0,0,.14,[[.367*k,.325],[(w-.058)*k,h-.175],[.624*k,.296]],.038)
+        plume(head,edge,k*.435,.165,-.042,k*.754,.845,-.142,.498,.366,k*.021);
+        plume(head,coat,k*.428,.196,.041,k*.731,.793,-.06,.426,.306,k*.024);
+        plume(head,trim,k*.445,.257,.142,k*.698,.713,.039,.306,.168,k*.01);
+        plume(head,0xffb69c,k*.484,.315,.207,k*.682,.682,.063,.231,.087);
+        for(let j=-1;j<=1;j++)plume(head,pad,k*(.459+.071*j),.259,.283,k*(.514+.099*j),.501-.044*j*j,.216,.139,.102,k*.027);
+        o(head,pad,.249*k,-.043,.291,.677,.527,.426,k*.114,.887);
+        for(let j=0;j<3;j++){
+          const b=.148*j;
+          plume(head,j===0?coat:pad,k*(.378-.035*j),.017-.103*j,.254,k*(.881-.05*j),.123-b,.158,.256,.253,k*.047)
+        }
+        plume(head,trim,k*.142,.263,.372,k*.315,.386,.284,.079,.058,-k*.016);
+        cheek(k,.443,-.095,.447,.164)
       }
-      line(tail,coat,.124,[[0,0,0],[.32,.13,-.256],[.623,.33,-.321],[.754,.716,-.168]]);
-      o(tail,pad,.74,.756,-.211,.266,.434,.268,-.178);
-      if(id===51){
-        disc(crest,edge,0,.149,.021,.225,.168);
-        ring(crest,light,0,.149,.114,.196,.018,"z",true);
-        ring(crest,trim,0,.149,.116,.123,.012);
-        dot(crest,accent,.079,.219,.131,.029,true);
-        const sweep=part("sweep",crest,0,.149,.134);
-        sweep.b(light,0,.087,0,.023,.186,.026,0,true)
-      }else{
-        const key=part("key",crest);
-        disc(key,edge,0,.056,0,.103,.177,"y");
-        disc(key,gold,0,.192,0,.049,.226,"y");
-        for(const k of sides)ring(key,gold,k*.126,.292,0,.117,.037);
-        ring(head,gold,.269,.034,.554,.182,.021);
-        line(head,gold,.012,[[.447,.03,.55],[.537,-.175,.5],[.619,-.233,.33],[.685,-.116,.136]])
+      snout(.354,.588,navy,true);
+      for(const k of sides)plume(head,pad,k*.281,-.301,.275,k*.094,-.517,.294,.221,.181,-k*.032);
+      o(head,edge,0,-.358,.309,.202,.216,.216,0,.51);
+      diamond(head,accent,0,-.359,.417,.102);
+      const dial=part("sweep",crest,0,.171,.178);
+      disc(crest,edge,0,.171,0,.245,.207);
+      disc(crest,trim,0,.171,.099,.214,.044);
+      ring(crest,light,0,.171,.126,.198,.013,"z",true);
+      disc(crest,0x113d49,0,.171,.13,.182,.022);
+      for(const r of [.064,.119,.173])ring(crest,0x39b794,0,.171,.145,r,.004,"z",true);
+      for(let j=0;j<8;j++){
+        const a=j*PI/4;
+        crest.b(j%2?accent:light,.226*sin(a),.171+.226*cos(a),.118,.022,.041,.026,0,true,-a)
       }
+      for(const k of sides){
+        crest.b(0x39b794,0,.171,.146,.007,.349,.01,0,true,k*PI/4);
+        bead(crest,k>0?accent:light,.082*k,.161+.074*k,.157,.021,true)
+      }
+      for(let j=0;j<3;j++){
+        const a=j*.17;
+        dial.b([light,0x44cdac,0x22a280][j],-.084*sin(a),.084*cos(a),0,.016,.17,.012,0,true,a)
+      }
+      bead(dial,honey,0,0,.007,.023,true);
+      plume(tail,trim,.143,.064,-.089,.896,.554,-.326,.492,.403,-.116);
+      plume(tail,coat,.384,.164,-.204,.955,.856,-.288,.472,.392,.085);
+      plume(tail,pad,.811,.476,-.316,.851,.981,-.213,.29,.302,.059)
     }else if(id===52){
+      // 风洞顶盖、弧形耳机梁与包边的双层小翅膀。
       for(const k of sides){
-        disc(head,edge,k*.699,.056,0,.244,.171,"x");
-        disc(head,accent,k*.806,.056,0,.181,.072,"x");
-        ring(head,light,k*.845,.056,0,.112,.021,"x",true);
-        o(tail,coat,k*.705,.315,.245,.328,.768,.212,k*.682)
+        o(head,pad,.235*k,-.061,.308,.658,.699,.448,-k*.213,.928);
+        cheek(k,.396,-.127,.485);
+        line(head,edge,.052,[[.259*k,.427,-.01],[.557*k,.341,.018],[.654*k,.09,.021]]);
+        disc(head,edge,.638*k,.036,.03,.257,.163,"x");
+        disc(head,trim,.732*k,.036,.03,.218,.097,"x");
+        ring(head,light,.79*k,.036,.03,.155,.021,"x",true);
+        disc(head,accent,.792*k,.036,.03,.119,.056,"x");
+        for(let i=-1;i<=1;i++)o(head,edge,.826*k,.036,.03+i*.055,.032,.118-i*i*.039,.025);
+        plume(tail,coat,.547*k,.618,.127,.987*k,.009,.442,.448,.196,-.025*k);
+        plume(tail,trim,.639*k,.509,.221,.931*k,.103,.514,.235,.084,-.032*k)
       }
-      disc(crest,edge,0,.214,.025,.273,.181);
-      ring(crest,light,0,.214,.126,.236,.024,"z",true);
-      propeller(part("fan",crest,0,.214,.147),.227)
+      beak(.292);bow(accent);
+      disc(crest,edge,0,.228,.034,.286,.227);
+      ring(crest,trim,0,.228,.144,.267,.043);
+      ring(crest,light,0,.228,.183,.239,.012,"z",true);
+      const fan=part("fan",crest,0,.228,.195);
+      for(let j=0;j<5;j++){
+        const a=j*PI*.4;
+        plume(fan,pad,.015*sin(a),.015*cos(a),0,.231*sin(a+.457),.231*cos(a+.457),.005,.116,.035,-.041);
+        bead(crest,accent,.269*sin(a),.228+.269*cos(a),.186,.017)
+      }
+      disc(fan,trim,0,0,.025,.081,.067);
+      disc(fan,gold,0,0,.067,.061,.035);
+      star(fan,milk,0,0,.086,.045);
+      for(let j=0;j<4;j++){
+        const a=j*PI*.5+.41;
+        line(crest,edge,.012,[[.236*sin(a),.228+.236*cos(a),.183],[.137*sin(a),.228+.137*cos(a),.26],[.067*sin(a),.228+.067*cos(a),.26]])
+      }
+      ring(crest,edge,0,.228,.26,.07,.012)
     }else if(id===53){
+      // 霜铃鹿。分叉的霜枝、珠链、雪滴和铜铃。
       for(const k of sides){
-        o(head,coat,k*.686,.249,0,.471,.235,.275,.548*k);
-        o(head,pad,k*.716,.258,.102,.315,.137,.103,.548*k);
-        line(crest,trim,.055,[[k*.281,-.134,0],[k*.384,.112,0],[k*.531,.241,0],[k*.538,.467,0]]);
+        plume(head,trim,k*.394,.141,-.029,k*.988,.421,-.093,.372,.265,-.023*k);
+        plume(head,pad,k*.489,.198,.056,k*.887,.377,.008,.255,.179,-.028*k);
+        plume(head,accent,k*.567,.222,.141,k*.833,.341,.095,.122,.04,-.016*k);
+        o(head,pad,.226*k,-.124,.253,.586,.506,.459,-.296*k,.916);
+        cheek(k,.407,-.129,.438);
+        line(crest,trim,.058,[[k*.218,-.094,0],[k*.317,.122,.009],[k*.523,.274,.029],[k*.581,.489,0]]);
+        line(crest,coat,.031,[[k*.208,-.072,.046],[k*.302,.138,.06],[k*.521,.281,.078],[k*.574,.457,.038]]);
         for(const j of [-1,1]){
-          const x=k*(.525+.164*j),y=.284-.027*j;
-          line(crest,trim,.043,[[.486*k,.196,0],[x,y,0],[x,y+.077,0]]);
-          dot(crest,light,x,y+.077,0,.047,true)
+          const x=k*(.493+.193*j),y=.26-.061*j;
+          line(crest,trim,.039,[[k*.464,.238,.008],[x,y,0],[x+.03*k*j,y+.121,0]]);
+          dot(crest,light,x+.03*k*j,y+.121,0,.046,true)
         }
-        dot(crest,light,k*.538,.467,0,.058,true);
-        for(let j=0;j<3;j++)dot(head,pad,k*(.109+j*.092),.295-j*.021,.383,.03)
+        dot(crest,light,k*.581,.489,0,.063,true);
+        for(let j=0;j<3;j++)bead(head,pad,k*(.192+.091*j),.296-j*.027,.339-.012*j,.028);
+        if(k>0){
+          line(crest,gold,.009,[[.693,.219,.023],[.699,.122,.026],[.701,.018,.029]]);
+          twinkle(crest,honey,.701,.003,.036,.076)
+        }
       }
-      const bell=part("charm",head,0,-.304,.332);
-      for(const k of sides)o(head,accent,k*.132,-.349,.305,.316,.148,.194,k*.271);
-      dot(bell,gold,0,-.132,.08,.122);ring(bell,trim,0,-.138,.08,.118,.014,"y");
-      dot(bell,edge,0,-.17,.192,.024);
-      dot(tail,pad,0,.094,-.168,.185)
+      for(let j=-1;j<=1;j++)plume(head,pad,j*.07,.362,.287,j*.136,.211-.034*(1-j*j),.445,.137,.141,.034);
+      twinkle(head,trim,0,.122,.464,.053);
+      snout(.409,.587,0xed557b,false);
+      bow(accent);
+      const bell=part("charm",head,0,-.303,.334);
+      ring(bell,gold,0,-.034,.124,.047,.015);
+      dot(bell,gold,0,-.163,.121,.122);
+      ring(bell,trim,0,-.17,.121,.119,.012,"y");
+      bead(bell,edge,0,-.206,.232,.023);
+      bead(bell,milk,-.042,-.108,.224,.019,true);
+      for(let j=-1;j<=1;j++)dot(tail,pad,j*.078,.074-j*j*.058,-.147,.14)
     }else if(id===54){
+      // 弹簧袋鼠的运动头带、护耳和弹簧发束。
       for(const k of sides){
-        o(head,coat,k*.426,.493,-.057,.284,.694,.301,-k*.494);
-        o(head,accent,k*.446,.519,.064,.144,.467,.128,-k*.494);
+        plume(head,trim,k*.301,.213,-.109,k*.653,.936,-.094,.344,.323,-.02*k);
+        plume(head,coat,k*.319,.276,-.037,k*.645,.902,-.054,.332,.288,-.025*k);
+        plume(head,pad,k*.342,.292,.051,k*.608,.806,.019,.23,.158,-.021*k);
+        plume(head,0xf68772,k*.369,.321,.126,k*.576,.74,.089,.151,.068,-.025*k);
+        o(head,pad,k*.199,-.136,.253,.564,.492,.441,k*.211,.862);
+        cheek(k,.361,-.116,.436);
+        for(let i=0;i<3;i++)bead(head,trim,k*(.321+.038*i),-.186+.021*(i%2),.446-.019*i,.014);
+        line(head,accent,.058,[[0,.277,.367],[.305*k,.271,.346],[.528*k,.222,.19],[.596*k,.212,0],[.392*k,.205,-.31]]);
+        line(head,milk,.013,[[0,.305,.414],[.306*k,.3,.392],[.547*k,.248,.23],[.63*k,.233,0]]);
+        plume(head,accent,k*.064,-.31,.286,k*.322,-.422,.218,.141,.117,.02)
       }
-      for(let j=0;j<3;j++)o(crest,trim,(j-1)*.098,.048,.126,.144,.256,.166,-.457);
-      line(tail,coat,.164,[[0,.03,.01],[0,-.214,-.263],[.312,-.357,-.467],[.828,-.283,-.571]]);
-      o(seat,accent,0,.45,.781,.698,.345,.166,0,.699);
-      o(seat,pad,0,.555,.84,.68,.092,.09,0,.65);
-      star(seat,milk,0,.431,.88,.088)
+      star(head,honey,0,.273,.447,.092,-.128);
+      snout(.444,.602,edge,true);
+      for(let j=0;j<3;j++)plume(crest,j===1?coat:trim,(j-1)*.101,-.053,.182,(j-1)*.142+.134,.161+.074*(1-j%2),.029,.174,.223,-.056);
+      for(let j=0;j<3;j++)ring(head,j%2?gold:accent,-.46-.015*j,.394+.032*j,-.041,.141,.018,"y");
+      line(tail,coat,.15,[[0,.03,0],[.014,-.167,-.24],[.329,-.323,-.464],[.761,-.28,-.489]]);
+      plume(tail,pad,.629,-.289,-.476,1.067,-.191,-.449,.292,.261,-.061)
+    }else if(id===55){
+      // 发条猫。琥珀条纹、黄铜单片镜和镂空双环钥匙。
+      for(const k of sides){
+        plume(head,edge,k*.342,.192,-.063,k*.664,.742,-.096,.518,.389,.05*k);
+        plume(head,coat,k*.359,.211,.025,k*.649,.705,-.036,.449,.299,.047*k);
+        plume(head,0xf58a73,k*.399,.264,.141,k*.616,.617,.059,.306,.111,.041*k);
+        plume(head,pad,k*.414,.301,.197,k*.568,.49,.173,.194,.113,.039*k);
+        o(head,pad,k*.222,-.117,.239,.634,.5,.478,.31*k,.973);
+        for(let j=0;j<2;j++)plume(head,trim,k*.67,.136-.123*j,.209,k*.419,.127-.105*j,.432,.087,.112,-.012*k);
+        cheek(k,.397,-.13,.421);
+        for(const j of [-1,1])line(head,edge,.01,[[k*.411,-.119,.431],[k*.582,-.117+.044*j,.371],[k*.769,-.123+.094*j,.349]]);
+      }
+      snout(.36,.57,0xdb645a,false);
+      for(let j=-1;j<=1;j++)plume(head,trim,j*.16,.359,.267,j*.111,.231-.071*(1-j*j),.444,.101,.111);
+      bow(accent);
+      ring(head,edge,.268,.016,.551,.194,.027);
+      ring(head,gold,.268,.016,.579,.197,.017);
+      ring(head,honey,.268,.016,.582,.169,.008,"z",true);
+      for(let j=0;j<6;j++){
+        const a=j*PI/3;
+        bead(head,gold,.268+.196*sin(a),.016+.196*cos(a),.585,.016)
+      }
+      line(head,gold,.012,[[.461,.022,.561],[.526,-.199,.481],[.609,-.261,.336],[.67,-.093,.133]]);
+      bead(head,accent,.599,-.255,.357,.036);
+      disc(crest,edge,0,.051,0,.157,.137,"y");
+      ring(crest,gold,0,.104,0,.139,.024,"y");
+      const key=part("key",crest);
+      disc(key,gold,0,.202,0,.048,.219,"y");
+      for(const k of sides){
+        ring(key,trim,k*.13,.322,0,.129,.049);
+        ring(key,gold,k*.13,.322,.02,.129,.041);
+        ring(key,honey,k*.13,.322,.057,.131,.011,"z",true)
+      }
+      diamond(key,accent,0,.32,.075,.089);
+      line(tail,coat,.113,[[0,.013,0],[.334,.081,-.238],[.794,.293,-.309],[.834,.703,-.189],[.65,.739,-.226]]);
+      for(let j=0;j<3;j++)ring(tail,trim,.831,.427+.102*j,-.284+.027*j,.104,.021,"y");
+      dot(tail,pad,.642,.739,-.227,.121)
     }else if(id===56){
-      line(crest,edge,.044,[[0,-.052,-.059],[0,.285,0],[0,.389,.306],[0,.197,.53]]);
-      disc(crest,accent,0,.191,.53,.102,.083,"y");
-      dot(part("lure",crest,0,.067,.53),light,0,0,0,.127,true);
+      // 灯笼鱼的发光饵由弯管伸到额前，鳍条和两边的光点沿脸颊排列。
+      o(head,pad,0,-.167,.221,1.213,.467,.591,0,.84);
+      line(head,ink,.014,[[-.164,-.079,.511],[-.066,-.139,.525],[.061,-.14,.525],[.155,-.078,.511]],true);
       for(const k of sides){
-        for(let j=-1;j<=1;j++)o(head,j?trim:accent,.748*k,.124*j,-.044,.469,.159,.228,k*.445*j);
-        for(let j=0;j<3;j++)dot(head,light,k*(.361+.094*j),.227-j*.027,.407-.031*j,.031,true);
-        o(tail,accent,.152*k,.221,-.211,.291,.63,.22,-k*.72)
-      }
-    }else if(id===57){
-      for(const k of sides){
-        line(head,edge,.029,[[.381*k,.266,0],[.526*k,.57,0],[.712*k,.581,0]]);
-        dot(head,gold,.712*k,.581,0,.079);
-        for(let j=0;j<2;j++)o(tail,j?pad:accent,.831*k,.524+j*.361,.045,.983,.431,.181,k*(j?.872:-.105));
-        for(let j=0;j<2;j++)o(head,edge,.624*k,.134-.231*j,.124,.201,.172,.437,.218*k,.75)
-      }
-      o(crest,edge,0,.131,.019,.711,.304,.613,0,.563);
-      o(crest,trim,0,.05,.057,.707,.093,.642,0,.556);
-      o(crest,edge,0,.011,.246,.787,.092,.531,0,.564);
-      star(crest,gold,0,.159,.345,.096)
-    }else if(id===58){
-      for(const k of sides){
-        for(let j=0;j<4;j++){
-          const x=.766+.116*j,y=.279+.158*j;
-          line(tail,j%2?trim:edge,.052,[[.295*k,.345,.021],[x*k,y,.172],[(x+.11)*k,y+.144,.304],[(x+.24)*k,y-.113,.54]]);
-          dot(tail,light,(x+.24)*k,y-.113,.54,.068,true)
+        plume(head,milk,k*.111,-.119,.519,k*.103,-.181,.534,.047,.032);
+        cheek(k,.423,-.124,.461);
+        for(let j=-1;j<=1;j++){
+          const x=k*(1.051-.112*j*j),y=.222*j;
+          plume(head,j===0?accent:trim,k*.566,.037*j,-.074,x,y,-.066,.226,.197,k*j*.026);
+          plume(head,j===0?pad:0xa897fe,k*.678,.057*j,.027,x-.068*k,y*.889,.007,.051,.041,k*j*.018)
         }
-        for(let j=0;j<2;j++)dot(eyes,light,k*(.101+.116*j),.225,.468,.038,true);
-        disc(crest,edge,k*.254,.207,0,.211,.08,"x");
-        disc(crest,light,k*.303,.207,0,.113,.031,"x",true)
+        for(let j=0;j<4;j++)bead(head,light,k*(.199+.117*j),.235-.025*j,.437-.03*j,.034-.003*j,true);
+        plume(tail,trim,.021*k,.028,-.093,k*.524,.556,-.432,.441,.224,.043*k);
+        plume(tail,accent,.052*k,.093,-.153,k*.461,.482,-.536,.192,.157,.039*k)
       }
-      for(let j=-3;j<=3;j++)disc(crest,j%2?accent:blush,.063*j,.206,0,.166,.066,"x");
-      line(crest,pad,.017,[[.117,.326,.137],[.292,.179,.23],[.576,-.05,.316],[.667,-.328,.289]])
+      line(crest,edge,.047,[[0,-.016,-.148],[0,.364,.004],[0,.46,.394],[0,.297,.626]]);
+      line(crest,light,.011,[[.043,.014,-.115],[.043,.369,.014],[.043,.46,.394],[.043,.292,.625]],true);
+      ring(crest,accent,0,.07,-.136,.089,.027,"y");
+      disc(crest,trim,0,.295,.626,.098,.111,"y");
+      ring(crest,gold,0,.257,.626,.097,.02,"y");
+      const lure=part("lure",crest,0,.144,.626);
+      dot(lure,light,0,0,0,.134,true);
+      ring(lure,accent,0,-.032,0,.142,.012,"y");
+      bead(lure,white,-.042,.055,.121,.037,true);
+      twinkle(lure,white,.026,-.057,.125,.044)
+    }else if(id===57){
+      // 蜜蜂队长的蜂巢帽徽、金色帽绳和双层翅脉。
+      o(head,pad,0,-.024,.287,1.119,.722,.468,0,.812);
+      o(head,ink,0,-.093,.525,.161,.144,.057,0,.845,true);
+      o(head,0xf9757d,0,-.123,.554,.112,.058,.023,0,.903,true);
+      for(const k of sides){
+        cheek(k,.391,-.087,.479);
+        for(let j=-1;j<=1;j++)o(head,edge,k*.585,.145*j,.145,.17,.122,.423,-.156*k,.729);
+        line(head,edge,.027,[[.368*k,.262,.042],[.51*k,.575,.018],[.697*k,.647,0],[.788*k,.538,.019]]);
+        dot(head,edge,.788*k,.538,.019,.097);
+        dot(head,gold,.811*k,.552,.063,.069);
+        bead(head,milk,.795*k,.575,.128,.016,true);
+        for(let j=0;j<2;j++){
+          const x=k*(1.322-.132*j),y=.514+.909*j;
+          plume(tail,trim,k*.312,.497,.03,x,y,-.083,.573,.211,.042*k);
+          plume(tail,accent,k*.349,.517,.123,x-.053*k,y-.054*j,.026,.492,.106,.042*k);
+          for(const h of [-1,1])plume(tail,pad,k*.483,.561,.165,x-k*(.191+.099*h),y+.128*h-.152*j,.091,.047,.029,.054*k*h)
+        }
+      }
+      o(crest,edge,0,.167,.033,.826,.33,.698,0,.636);
+      o(crest,trim,0,.069,.073,.778,.157,.662,0,.559);
+      o(crest,edge,0,.023,.266,.812,.104,.493,-.022,.563);
+      line(crest,gold,.017,[[-.335,.097,.325],[-.216,.052,.399],[0,.038,.421],[.216,.052,.399],[.335,.097,.325]]);
+      for(const k of sides){
+        bead(crest,gold,.335*k,.095,.325,.033);
+        for(let j=0;j<3;j++)plume(crest,gold,k*.073,.163-.014*j,.391,k*(.263-.035*j),.239-.046*j,.354,.041,.035)
+      }
+      crest.cyl(gold,0,.18,.386,.125,.047,"z",false,6);
+      crest.cyl(edge,0,.18,.415,.096,.021,"z",false,6);
+      star(crest,light,0,.18,.436,.073);
+      bow(edge)
+    }else if(id===58){
+      // 线轴蜘蛛。八根有关节的支腿、瓷质导线孔和缠绕的彩线。
+      o(head,edge,0,.007,.295,1.288,.683,.451,0,.72);
+      line(head,light,.015,[[-.112,-.066,.526],[0,-.119,.524],[.112,-.066,.526]],true);
+      for(const k of sides){
+        plume(head,milk,k*.105,-.079,.533,k*.097,-.154,.543,.054,.047);
+        cheek(k,.441,-.132,.476);
+        for(let j=0;j<2;j++){
+          const x=k*(.109+.112*j),y=.212+.029*j,z=.493-.027*j;
+          dot(eyes,trim,x,y,z,.057);
+          bead(eyes,light,x,y,z+.042,.041,true);
+          bead(eyes,white,x-.012,y+.013,z+.076,.012,true)
+        }
+        for(let j=0;j<4;j++){
+          const x=.827+.108*j,y=.214+.205*j;
+          line(tail,edge,.051,[[k*.32,.338,.046],[x*k,y,.198],[(x+.11)*k,y+.133,.287],[(x+.247)*k,y-.188,.564]]);
+          dot(tail,trim,(x+.11)*k,y+.133,.287,.088);
+          disc(tail,light,(x+.11)*k,y+.133,.363,.037,.029,"z",true);
+          plume(tail,j%2?trim:coat,(x+.112)*k,y+.105,.307,(x+.266)*k,y-.222,.587,.128,.141);
+          dot(tail,light,(x+.247)*k,y-.188,.564,.064,true)
+        }
+        disc(crest,edge,k*.263,.218,0,.231,.076,"x");
+        disc(crest,trim,k*.311,.218,0,.194,.041,"x");
+        ring(crest,gold,k*.339,.218,0,.154,.017,"x");
+        disc(crest,light,k*.339,.218,0,.073,.034,"x",true)
+      }
+      disc(crest,accent,0,.218,0,.171,.469,"x");
+      for(let j=-4;j<=4;j++)ring(crest,j%2?0xd7519d:blush,j*.049,.218,0,.167,.018,"x");
+      line(crest,pad,.016,[[.092,.339,.121],[.284,.235,.204],[.519,.073,.226],[.708,-.175,.206]]);
+      ring(crest,gold,.708,-.184,.204,.067,.017);
+      plume(crest,gold,.708,-.196,.212,.716,-.371,.172,.043,.042);
+      diamond(crest,accent,.716,-.391,.176,.066);
+      bow(accent)
     }else if(id===59){
+      // 棱镜孔雀的扇屏以金色羽轴串接，每片尾羽都有独立的眼斑与折光菱面。
       for(let j=-3;j<=3;j++){
-        const a=j*.382,x=1.215*sin(a),y=.41+1.215*cos(a),z=-.19-.026*Math.abs(j);
-        line(tail,trim,.044,[[0,.205,0],[x*.48,.382+.583*cos(a),z*.54],[x,y,z]]);
-        o(tail,j%2?coat:trim,x,y,z,.51,.822,.162,-a);
-        o(tail,gold,x,y,z+.074,.352,.462,.102,-a);
-        o(tail,edge,x,y,z+.12,.252,.344,.076,-a);
-        o(tail,light,x,y,z+.153,.122,.169,.047,-a,.89,true)
+        const a=j*.384,s=sin(a),c=cos(a),x=1.188*s,y=.438+1.188*c,z=-.149-.024*Math.abs(j);
+        plume(tail,j%2?trim:0x178c9c,.208*s,.315+.186*c,-.047,1.545*s,.438+1.545*c,z,.592,.16,.018*j);
+        line(tail,honey,.015,[[.24*s,.368+.133*c,.047],[.721*s,.438+.721*c,z+.135],[x,y,z+.057]]);
+        o(tail,edge,x,y,z+.044,.444,.59,.158,-a);
+        o(tail,gold,x,y,z+.113,.391,.51,.137,-a);
+        o(tail,coat,x,y,z+.158,.317,.426,.093,-a);
+        o(tail,0x2645aa,x-.019*s,y-.019*c,z+.197,.235,.304,.072,-a);
+        diamond(tail,light,x,y,z+.241,.104);
+        bead(tail,milk,x-.053,y+.078,z+.242,.024,true);
+        if(!soft)for(const k of sides)for(let i=0;i<3;i++){
+          const r=.724+.09*i,u=(.192+.031*i)*k;
+          plume(tail,0x6befcc,(r-.119)*s,.438+(r-.119)*c,z+.104,r*s+u*c,.438+r*c-u*s,z+.133,.037,.018)
+        }
       }
+      for(const k of sides){
+        o(head,pad,.239*k,-.037,.282,.608,.611,.414,-k*.33,.912);
+        plume(head,trim,.168*k,.196,.447,.55*k,.292,.163,.081,.062,-.032*k);
+        for(let j=0;j<2;j++)plume(head,j?trim:gold,.435*k,.091-.068*j,.399,.745*k,.256-.102*j,.132,.079,.133,-.021*k);
+        cheek(k,.375,-.107,.449,.131);
+        line(head,gold,.017,[[.022*k,.237,.411],[.185*k,.311,.333],[.414*k,.24,.251]]);
+        ring(head,gold,.571*k,-.132,.112,.064,.016);
+        diamond(head,light,.571*k,-.237,.112,.063)
+      }
+      beak(.189);
       for(let j=-1;j<=1;j++){
-        line(crest,trim,.022,[[0,-.027,0],[.122*j,.133,.054],[.18*j,.317-.061*j*j,.052]]);
-        diamond(crest,gold,.18*j,.317-.061*j*j,.062,.099)
+        const y=.301-.044*j*j;
+        line(crest,gold,.019,[[0,-.042,0],[.135*j,.115,.013],[.229*j,y,.03]]);
+        diamond(crest,gold,.229*j,y+.029,.042,.119);
+        diamond(crest,j?trim:coat,.229*j,y+.029,.069,.088);
+        twinkle(crest,light,.229*j,y+.036,.088,.053)
       }
-      diamond(head,gold,0,.206,.426,.113)
+      diamond(head,gold,0,.244,.438,.102);
+      diamond(head,trim,0,.244,.471,.061);
+      bow(trim)
     }else if(id===60){
+      // 磁带蜗牛的眼柄从耳机梁前伸出，领结式磁带和螺旋壳共用粉绿条纹。
+      o(head,pad,0,-.106,.231,1.161,.445,.525,0,.792);
+      o(head,ink,0,-.061,.499,.182,.144,.05,0,.788,true);
+      o(head,0xf77693,0,-.091,.522,.109,.075,.019,0,.892,true);
+      line(head,edge,.054,[[-.617,.04,-.029],[-.511,.313,-.087],[0,.378,-.145],[.511,.313,-.087],[.617,.04,-.029]]);
       for(const k of sides){
-        disc(head,edge,k*.624,.039,.123,.234,.273,"x");
-        disc(head,accent,k*.762,.039,.123,.179,.105,"x");
-        ring(head,pad,k*.813,.039,.123,.126,.02,"x");
+        line(head,coat,.071,[[.189*k,.16,.129],[.241*k,.376,.084],[.305*k,.506,.062]]);
+        dot(head,trim,.305*k,.501,.085,.216);
+        dot(head,pad,.305*k,.501,.14,.171);
+        cheek(k,.338,-.035,.458,.184);
+        plume(head,blush,k*.494,.103,.312,k*.625,.228,.139,.099,.067);
+        plume(head,blush,k*.531,.062,.286,k*.699,.117,.122,.079,.045);
+        disc(head,edge,k*.613,.037,.085,.254,.224,"x");
+        disc(head,trim,k*.728,.037,.085,.211,.112,"x");
+        disc(head,accent,k*.794,.037,.085,.166,.054,"x");
+        ring(head,pad,k*.814,.037,.085,.148,.019,"x");
+        for(let j=-2;j<=2;j++)o(head,milk,k*.827,.037,.085+.043*j,.029,.142-j*j*.022,.024)
       }
-      const tape=part("cassette",head,0,-.356,.363);
-      o(tape,edge,0,0,0,.594,.249,.121,0,.365);
-      o(tape,pad,0,.017,.061,.497,.142,.034,0,.458);
-      for(const k of sides)disc(tape,trim,k*.152,.015,.086,.057,.028);
-      tape.b(accent,0,-.026,.089,.14,.045,.017);
-      disc(tail,edge,0,.286,-.159,.545,.42);
-      disc(tail,trim,0,.286,-.377,.491,.081);
-      const spiral=Array.from({length:36},(_,j)=>[(.445-.011*j)*sin(j*.382),.286+(.445-.011*j)*cos(j*.382),-.43]);
-      line(tail,light,.032,spiral,true)
+      const tape=part("cassette",head,0,-.311,.361);
+      o(tape,edge,0,0,0,.642,.297,.131,0,.353);
+      o(tape,pad,0,.012,.061,.576,.209,.044,0,.429);
+      o(tape,trim,0,.035,.088,.45,.139,.034,0,.575);
+      for(const k of sides){
+        disc(tape,edge,k*.143,.034,.108,.061,.026);
+        ring(tape,pad,k*.143,.034,.124,.04,.011);
+        tape.b(accent,k*.211,-.068,.089,.117,.032,.019);
+        screw(tape,k*.276,-.102,.062,.017)
+      }
+      tape.b(accent,0,.034,.11,.111,.049,.012);
+      tape.b(gold,0,-.068,.089,.292,.029,.017);
+      disc(tail,edge,0,.213,-.184,.609,.434);
+      disc(tail,trim,0,.213,-.412,.561,.097);
+      ring(tail,accent,0,.213,-.466,.494,.035);
+      const spiral=Array.from({length:36},(_,j)=>[(.442-.011*j)*sin(j*.382),.213+(.442-.011*j)*cos(j*.382),-.461]);
+      line(tail,light,.031,spiral,true);
+      for(let j=0;j<16;j++){
+        const a=j*PI/8;
+        o(tail,j%2?trim:coat,.586*sin(a),.213+.586*cos(a),-.206,.183,.107,.372,-a,.681)
+      }
     }else if(id===61){
+      // 灯塔猫头鹰。镜筒、护栏、旋灯和锥形灯顶分层装配。
       for(const k of sides){
-        cut(head,edge,0,0,.047,[[k*.184,.285],[k*.694,.583],[k*.679,.097]],.25);
-        o(head,pad,.33*k,.263,.361,.476,.12,.156,k*.281);
-        for(let j=0;j<3;j++)o(tail,j%2?trim:coat,k*(.748+j*.105),.264+j*.117,.216,.232,.566,.224,-.49*k)
+        for(let j=0;j<3;j++)plume(head,j%2?trim:edge,.416*k,.152,.031,k*(.794-.062*j),.388+.123*j,-.082,.299,.292,-.063*k);
+        o(head,pad,.279*k,-.035,.262,.723,.714,.401,-k*.198,.91);
+        disc(head,edge,eyeX*k,eyeY,.443,.274,.153);
+        ring(head,gold,eyeX*k,eyeY,.52,.239,.028);
+        disc(head,pad,eyeX*k,eyeY,.527,.206,.067);
+        for(let j=0;j<4;j++){
+          const a=PI*.5*j+.417;
+          screw(head,eyeX*k+.246*sin(a),eyeY+.246*cos(a),.546,.014)
+        }
+        plume(head,edge,.023*k,.237,.476,.694*k,.391,.298,.186,.144,.018*k);
+        plume(head,pad,.017*k,.246,.551,.678*k,.446,.318,.164,.118,-.023*k);
+        cheek(k,.39,-.223,.418,.131);
+        for(let j=0;j<3;j++){
+          plume(tail,j%2?trim:coat,.55*k,.515,.226,k*(.765+.157*j),.031+.104*j,.377,.393,.301,.051*k);
+          plume(tail,pad,.683*k,.405,.342,k*(.762+.146*j),.109+.102*j,.439,.087,.062)
+        }
       }
-      for(let j=0;j<3;j++)disc(crest,j%2?milk:trim,0,j*.085,0,.178-j*.012,.086,"y");
-      disc(crest,edge,0,.228,0,.212,.057,"y");
-      disc(crest,light,0,.342,0,.137,.181,"y",true);
+      beak(.171);
+      for(let j=0;j<3;j++)disc(crest,j%2?milk:trim,0,j*.075,0,.183-j*.016,.089,"y");
+      disc(crest,edge,0,.215,0,.235,.039,"y");
+      disc(crest,light,0,.329,0,.133,.203,"y",true);
       const beacon=part("beacon",crest);
-      for(const k of sides)o(beacon,accent,.137*k,.35,0,.065,.201,.119);
-      o(crest,trim,0,.459,0,.453,.14,.459);
-      dot(crest,gold,0,.552,0,.056)
+      for(let j=0;j<6;j++){
+        const a=j*PI/3;
+        disc(crest,gold,.217*sin(a),.26,.217*cos(a),.009,.089,"y");
+        if(!(j%2))disc(beacon,accent,.136*sin(a),.342,.136*cos(a),.029,.211,"y")
+      }
+      ring(crest,gold,0,.298,0,.218,.011,"y");
+      ring(crest,edge,0,.439,0,.181,.02,"y");
+      crest.add(new kt.ConeGeometry(.225,.147,soft?12:22),trim,0,.501,0,0,0,0,false);
+      dot(crest,gold,0,.583,0,.039);
+      bow(accent)
     }else{
+      // 鼓点海獭。编绳鼓身、双层鼓皮和两根可摆动的鼓槌。
+      o(head,pad,0,-.163,.192,1.298,.523,.542,0,.912);
+      snout(.469,.583,edge,true);
       for(const k of sides){
-        dot(head,coat,k*.62,.232,.022,.19);
-        dot(head,pad,k*.633,.244,.124,.125);
-        const stick=part("stick"+k,head,.561*k,.314,.26);
-        line(stick,edge,.023,[[0,0,0],[-.134*k,.143,.012],[-.295*k,.316,-.081]]);
-        dot(stick,accent,-.295*k,.316,-.081,.074)
+        dot(head,edge,k*.611,.243,-.039,.211);
+        dot(head,coat,k*.627,.255,.021,.186);
+        dot(head,pad,k*.645,.256,.103,.122);
+        o(head,pad,k*.198,.343,.198,.309,.136,.141,.419*k);
+        cheek(k,.459,-.119,.403);
+        for(let j=-1;j<=1;j++){
+          line(head,edge,.01,[[k*.478,-.107,.417],[k*.638,-.108+.058*j,.392],[k*.821,-.104+.109*j,.34]]);
+          bead(head,trim,k*(.258+.049*j),-.127-.056*(1-j*j),.473-.022*j,.016)
+        }
+        line(head,accent,.039,[[0,.309,.343],[k*.251,.301,.327],[k*.538,.25,.206],[k*.633,.229,.16]]);
+        const stick=part("stick"+k,head,k*.578,.311,.253);
+        line(stick,edge,.032,[[0,0,0],[-.131*k,.145,.011],[-.303*k,.341,-.08]]);
+        line(stick,gold,.018,[[-.012*k,.013,.023],[-.139*k,.143,.032],[-.295*k,.329,-.055]]);
+        dot(stick,accent,-.303*k,.341,-.08,.079);
+        bead(stick,milk,-.323*k,.379,-.011,.019,true)
       }
-      disc(crest,trim,0,.133,0,.292,.267,"y");
-      for(const y of [.035,.253])ring(crest,gold,0,y,0,.293,.029,"y");
-      disc(crest,pad,0,.267,0,.285,.032,"y");
-      for(let j=0;j<12;j++){
-        const a=j*PI/6;
-        dot(crest,pad,.291*sin(a),.142,.291*cos(a),.026)
+      disc(crest,trim,0,.154,0,.303,.298,"y");
+      for(const y of [.042,.273])ring(crest,gold,0,y,0,.306,.026,"y");
+      disc(crest,pad,0,.302,0,.291,.025,"y");
+      ring(crest,edge,0,.307,0,.28,.014,"y");
+      const cord=[];
+      for(let j=0;j<=16;j++){
+        const a=j*PI/8;
+        cord.push([.317*sin(a),j%2?.079:.24,.317*cos(a)]);
+        if(j<16)bead(crest,gold,...cord[j],.022)
       }
+      line(crest,milk,.013,cord);
+      for(const k of sides){
+        plume(crest,accent,k*.274,.14,.032,k*.398,-.022,.086,.1,.071,.018*k);
+        dot(crest,gold,k*.294,.143,.068,.043)
+      }
+      star(head,gold,0,.322,.392,.076);
       o(tail,coat,0,-.177,-.28,.456,.915,.196,.127,.78,false,.658)
     }
+
   });
   const get=n=>chair.getObjectByName(n),base=get("float"),head=get("face"),crest=get("crest"),tail=get("tail");
   const eyes=get("eyes"),sleep=get("sleep"),sweep=get("sweep"),key=get("key"),fan=get("fan");
   const charm=get("charm"),lure=get("lure"),beacon=get("beacon"),tape=get("cassette");
-  const arms=sides.map(k=>({k,arm:get("paw"+k),rotor:get("fan"+k),stick:get("stick"+k)}));
+  const arms=sides.map(k=>({k,arm:get("paw"+k),rotor:get("fan"+k),dial:get("dial"+k),reel:get("reel"+k),stick:get("stick"+k)}));
   base.scale.x=.94;
   chair.userData.pose=(time,state="idle",wind=0,distance=0)=>{
     const off=state==="stun",run=state==="chase"||state==="grab",grab=off?0:Ee(wind);
@@ -16327,12 +16867,14 @@ function specialChair59(id,soft=false){
     if(lure)lure.scale.setScalar(1+.113*sin(t*1.8));
     if(beacon)beacon.rotation.y=t;
     if(tape)tape.rotation.z=.094*bob;
-    for(const {k,arm,rotor,stick} of arms){
+    for(const {k,arm,rotor,dial,reel,stick} of arms){
       const swing=k*(run?.1:.016)*bob;
       arm.position.z=-.322+swing+grab*(.24+Math.min(.381,distance));
       arm.position.y=.816+.242*swing+.205*grab;
       arm.rotation.set(-.308*grab,-k*.198*grab,.027*swing);
       if(rotor)rotor.rotation.z=t*2.51*k;
+      if(dial)dial.rotation.z=t*(k===1?.42:.12);
+      if(reel)reel.rotation.z=t*1.24;
       if(stick)stick.rotation.z=.294*sin(t*1.84)+.133*k
     }
   };

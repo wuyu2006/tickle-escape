@@ -48,13 +48,24 @@ const showSection=new IntersectionObserver(changes=>{
 },{threshold:.025});
 showSection.observe(feature);
 for(const panel of $$('.headline,.map-view,.banner,.guide-body'))showSection.observe(panel);
-const featured=[0,1,46,8,42,50].map(n=>data.get('chair-'+n));
+const featured=[51,59,53,54,62,55,56,52,57,58,60,61,0,1,46,8,42,50].map(n=>data.get('chair-'+n));
 let seat=0;
 const dots=$('#dots'),name=$('#heroName');
-featured.forEach((e,n)=>{
- const b=document.createElement('button');b.title=e.name;b.setAttribute('aria-label',e.name);
- dots.appendChild(b);b.onclick=()=>selectSeat(n,n>seat?1:-1)
-});
+// 选中款两边各显示两张预览，手机也能从箭头切换到所有角色。
+function paintSeats(){
+ const count=featured.length;
+ for(let s=-2;s<=2;s++){
+  const pos=(seat+s+count)%count,e=featured[pos];
+  let b=dots.children[s+2];
+  if(!b){
+   b=document.createElement('button');b.append(new Image());
+   b.firstChild.alt='';b.onclick=()=>s===0?name.click():selectSeat(seat+s,Math.sign(s));dots.append(b)
+  }
+  b.title=e.name;b.setAttribute('aria-label',(s===0?'打开图鉴 · ':'切换到 ')+e.name);
+  b.setAttribute('aria-pressed',String(s===0));
+  b.firstChild.src='assets/thumbs/'+e.id+'.webp'
+ }
+}
 let seed=57;
 const random=()=>((seed=(Math.imul(seed,1664525)+1013904223)>>>0)/4294967296);
 for(let i=0;i<52;i++){
@@ -70,14 +81,14 @@ let studio;
 function selectSeat(n,dir=1,initial=false){
  seat=(n+featured.length)%featured.length;
  const e=featured[seat];
- name.textContent=e.name;feature.style.setProperty('--accent',e.color);
- [...dots.children].forEach((b,j)=>b.setAttribute('aria-pressed',String(j===seat)));
+ name.textContent=e.name;$('#heroRole').textContent=e.role;feature.style.setProperty('--accent',e.color);
+ paintSeats();
  if(!initial&&!motion.matches){
   name.animate([{opacity:.15,transform:'translateX('+18*dir+'px)'},{opacity:1,transform:'none'}],{duration:400,easing:'ease-out'});
   $('.orbit').animate([{opacity:.35,transform:'scale(.83) rotate(-24deg)'},{opacity:1,transform:'none'}],{duration:850,easing:'cubic-bezier(.14,.75,.24,1)'})
  }
  if(studio)studio.set(e.id,true,0,dir);
- else poster.src='assets/thumbs/'+e.id+'.webp'
+ else if(!initial)poster.src='assets/thumbs/'+e.id+'.webp'
 }
 $('#nextSeat').onclick=()=>selectSeat(seat+1);
 $('#prevSeat').onclick=()=>selectSeat(seat-1,-1);
@@ -92,16 +103,16 @@ try{
    $('#motor').disabled=playing;$('#motor span').textContent=playing?'正在演示…':'演示停机与重启'
   }
  };
- studio.set(featured[0].id,true);
+ selectSeat(0,1,true);
  studio.intro=0
 }catch(e){console.error(e);studio=null}
-dots.children[0].setAttribute('aria-pressed','true');
+if(!studio)selectSeat(0,1,true);
 const categories=[['chair','机械椅'],['gear','装备与皮肤'],['skill','主动技能'],['prop','道具与设施'],['map','地图沙盘'],['fav','我的收藏']];
 let favorites=new Set();
 try{favorites=new Set(JSON.parse(localStorage.getItem('GW-FAVORITES-57')||'[]').filter(i=>data.has(i)))}catch{}
 let cat='chair',tier='全部',page=0,items=[],pool=[],entry,skin=0;
 const cards=$('#cards'),query=$('#query'),tabs=$('#categories'),tiers=$('#tiers'),pages=$('#pages'),skinbox=$('#skins');
-const tierNames=['全部','普通款','进阶款','悬浮椅','小 BOSS','大 BOSS','专属'];
+const tierNames=['全部','特殊','普通款','进阶款','悬浮椅','小 BOSS','大 BOSS','专属'];
 function tab(parent,title,fn){const b=document.createElement('button');b.innerHTML=title;b.onclick=fn;parent.append(b);return b}
 for(const [key,title] of categories){
  const btn=tab(tabs,(key==='fav'?sym('heart'):'')+title+'<small></small>',()=>{cat=key;page=0;query.value='';tier='全部';render()});btn.dataset.key=key
@@ -117,13 +128,13 @@ const renderPage=()=>matchMedia('(max-width:650px)').matches?6:matchMedia('(max-
 let perPage=renderPage();
 const clean=x=>x.trim().toLowerCase().replace(/\s+/g,'');
 function find(e,q){
- return [e.name,e.tag,e.role,e.tier,e.exclusive,e.desc,e.id,...(e.skins?.map(x=>x.name)||[])].some(s=>s&&clean(s).includes(q))
+ return [e.name,e.tag,e.role,e.tier,e.special?'特殊机械椅':'',e.exclusive,e.desc,e.id,...(e.skins?.map(x=>x.name)||[])].some(s=>s&&clean(s).includes(q))
 }
 function render(){
  const q=clean(query.value);counts();tiers.hidden=!!q||cat!=='chair';
  $('#clearQ').hidden=!q;
  [...tiers.children].forEach(b=>b.setAttribute('aria-pressed',String(b.textContent===tier)));
- items=records.filter(e=>q?find(e,q):cat==='fav'?favorites.has(e.id):e.category===cat&&(cat!=='chair'||tier==='全部'||(tier==='专属'?e.exclusive:e.tier===tier)));
+ items=records.filter(e=>q?find(e,q):cat==='fav'?favorites.has(e.id):e.category===cat&&(cat!=='chair'||tier==='全部'||(tier==='特殊'?e.special:tier==='专属'?e.exclusive:e.tier===tier)));
  const all=Math.ceil(items.length/perPage);
  page=Math.max(0,Math.min(all-1,page));
  $('#results').textContent=(q?'全部分类 · ':'')+'共 '+items.length+' 项';
@@ -136,7 +147,7 @@ function render(){
  items.slice(page*perPage,(page+1)*perPage).forEach((e,i)=>{
   const tile=document.createElement('div');tile.className='tile';
   tile.style.cssText='--item:'+e.color+';--num:'+i;
-  const inspectButton=tab(tile,'<span class="t-code">'+sym('cube')+' '+(e.category==='chair'?e.tier:e.tag)+'</span><img src="assets/thumbs/'+e.id+'.webp" alt="" loading="lazy"><strong>'+e.name+'</strong>',()=>inspect(e.id,items));
+  const inspectButton=tab(tile,'<span class="t-code">'+(e.special?sym('star')+' 特殊':sym('cube')+' '+(e.category==='chair'?e.tier:e.tag))+'</span><img src="assets/thumbs/'+e.id+'.webp" alt="" loading="lazy"><strong>'+e.name+'</strong>'+(e.special?'<span class="ability-tag">'+e.role+'</span>':''),()=>inspect(e.id,items));
   inspectButton.className='open-item';
   const b=tab(tile,sym('heart'),()=>{toggleFav(e);if(cat==='fav'&&!q)render()});
   b.className='heart';b.dataset.id=e.id;favoriteText(b,e);
@@ -182,7 +193,17 @@ function toggleFav(e){
 query.oninput=()=>{page=0;render()};
 $('#clearQ').onclick=()=>{query.value='';page=0;query.focus();render()};
 window.addEventListener('resize',()=>{const k=renderPage();if(k!==perPage){page=Math.floor(page*perPage/k);perPage=k;render()}});
-render();
+function specialGallery(){
+ cat='chair';tier='特殊';page=0;query.value='';render();
+ tiers.scrollLeft=0;
+ $('#atlas').scrollIntoView({behavior:motion.matches?'instant':'smooth'})
+}
+$('#seeSpecial').onclick=ev=>{
+ ev.preventDefault();if(location.hash!=='#special')history.pushState(null,'','#special');
+ specialGallery()
+};
+window.addEventListener('hashchange',()=>{if(location.hash==='#special')specialGallery()});
+if(location.hash==='#special')specialGallery();else render();
 function showModal(d){document.body.classList.add('lock');d.showModal()}
 function inspect(id,set,dir=1){
  pool=set.slice();entry=data.get(id);
@@ -192,7 +213,7 @@ function inspect(id,set,dir=1){
  if(studio){panel.append(canvas);canvas.title='拖动旋转，滚轮缩放';canvas.setAttribute('aria-label',e.name+'，拖动旋转，滚轮缩放')}
  else panel.innerHTML='<img src="assets/thumbs/'+id+'.webp" alt="">';
  viewer.style.setProperty('--item',e.color);
- $('#label').textContent=(e.exclusive?e.exclusive+' · ':'')+(e.tier||e.tag);
+ $('#label').textContent=(e.special?'特殊巡逻 · ':e.exclusive?e.exclusive+' · ':'')+(e.tier||e.tag);
  $('#detailName').textContent=e.name;$('#about').textContent=e.desc;
  $('#stats').innerHTML=(e.stats||[]).map(([n,v])=>'<div><dt>'+n+'</dt><dd>'+v+'</dd></div>').join('');
  $('#motor').hidden=e.category!=='chair'||!studio;$('#motor').disabled=false;$('#motor span').textContent='演示停机与重启';
@@ -285,7 +306,11 @@ const panels=[
  [['移动和转向','左下角摇杆控制移动。滑动右侧空白区域转向，点按「疾跑」或「蹲行」切换姿态。'],
  ['交互与开盒','靠近联锁台或电梯长按「交互」。开礼盒时先对准盒子，看到提示后再点一下「交互」。'],
  ['观察和躲藏','点按小地图可放大。靠近紫色躲藏舱可进出，躲藏期间时间和巡逻照常继续。'],
- ['摆脱追捕','点按对应技能摆脱追兵。被抓后按亮起的顺序输入，或等指针进入绿色区域再点「确认」。']]
+ ['摆脱追捕','点按对应技能摆脱追兵。被抓后按亮起的顺序输入，或等指针进入绿色区域再点「确认」。']],
+ [['每局抽取 3 款','限时和无尽模式从 15 款特殊椅中随机抽取 3 款，每款出场一台。无尽换轮时位置会变，重新开局才重抽。'],
+ ['看准再开火','雷达狐会侦测枪声。等扫描结束，或一枪让它停机。遇到棱镜孔雀，蹲下从光幕下方射击。'],
+ ['看清地面标记','袋鼠蓄力时横移离开橙圈。线轴蜘蛛的紫圈恰好相反，等绊线消失再走。'],
+ ['善用掩体','磁带蜗牛记录位置后，转过墙角就能摆脱回拉。用墙隔开蜜蜂队长和同伴，还能切断加速连线。']]
 ];
 function guide(n){
  [...$('#guideTabs').children].forEach((b,i)=>b.setAttribute('aria-pressed',String(i===n)));

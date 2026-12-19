@@ -37,8 +37,8 @@ img{display:block;-webkit-user-drag:none;user-select:none;max-width:100%}
 .toptools .menu-link{height:40px;font-size:14px;padding-inline:18px;border-color:#fff6;background:#ffffff09}
 .toptools .menu-link:hover{background:#ffffff24}
 #hamburger{display:none}
-/* The 5.7 stage. The camera, rings, glints and character move independently. */
-.hero{--accent:#ff7fa8;--offset:22%;height:100vh;height:100svh;min-height:630px;max-height:76vw;position:relative;isolation:isolate;overflow:hidden;background:#150d36}
+/* The 5.9 stage. The camera, rings, glints and character move independently. */
+.hero{--accent:#5ce8c5;--offset:22%;height:100vh;height:100svh;min-height:630px;max-height:76vw;position:relative;isolation:isolate;overflow:hidden;background:#150d36}
 .scene-area,.sky,.tint,.stage-bg{position:absolute;inset:0;pointer-events:none}
 .scene-area{z-index:-4}
 .stage-bg{background:url(stage.webp) 72% center/100% 100% no-repeat;transform:translate(var(--mx,0),var(--my,0)) scale(1.038);transform-origin:72% 47%;transition:transform 1s ease-out}
@@ -52,7 +52,7 @@ img{display:block;-webkit-user-drag:none;user-select:none;max-width:100%}
 .platform{height:min(73%,50vw);aspect-ratio:1 / 1;position:absolute;top:46.2%;left:0;transform:translate(-50%,-50%);isolation:isolate}
 #poster,.platform canvas,.base{position:absolute;width:100%;height:100%;inset:0;object-fit:contain}
 #poster{transition:opacity .3s;pointer-events:none}
-canvas#model{touch-action:none;cursor:grab;filter:saturate(1.16) brightness(1.055);display:block}
+canvas#model{touch-action:none;cursor:grab;filter:saturate(1.09) brightness(1.025);display:block}
 .platform canvas#model{touch-action:pan-y}
 canvas#model:active{cursor:grabbing}
 .platform canvas:focus-visible{border-radius:50%}
@@ -76,11 +76,15 @@ canvas#model:active{cursor:grabbing}
 .cast-name{text-align:center;min-width:117px}
 #heroName{font-size:clamp(18px,1.57vw,25px);font-weight:900;letter-spacing:.08em;line-height:1.5;text-shadow:inherit;transition:color .28s}
 #heroName:hover{color:var(--gold)}
-#dots{display:flex;gap:0;justify-content:center;height:21px;align-items:center}
-#dots button{padding:8px 4px;border-radius:10px}
-#dots button:after{content:"";width:6px;height:6px;border-radius:15px;background:#ffffff66;transition:.4s var(--ease)}
-#dots button[aria-pressed=true]:after{width:21px;background:var(--gold)}
-#dots button:hover:after{background:white}
+#heroRole{font-size:14px;color:var(--accent);margin-left:12px;font-weight:700;vertical-align:2px;letter-spacing:.04em}
+#dots{display:flex;gap:8px;justify-content:center;align-items:center;margin-top:10px}
+#dots button{width:clamp(41px,5.6vh,57px);height:clamp(41px,5.6vh,57px);border:1px solid #efeaff52;border-radius:15px;overflow:hidden;background:linear-gradient(150deg,#56407dcc,#21183d);transition:transform .28s var(--pop)}
+#dots button img{width:100%;height:100%;object-fit:contain;transform:translateY(10%) scale(1.16)}
+#dots button[aria-pressed=true]{border:2px solid var(--gold);background:linear-gradient(150deg,color-mix(in srgb,var(--accent) 65%,#432866),#292144);box-shadow:0 0 0 2px #472956,0 0 18px #ffc46049;transform:scale(1.12)}
+#dots button:hover{transform:translateY(-3px);border-color:#ffedb3}
+#seeSpecial{display:inline;color:var(--mint);font-weight:800;border-bottom:1px dashed currentColor}
+#seeSpecial:hover{color:var(--gold)}
+.ability-tag{font-size:12px;color:var(--soft);margin-top:2px}
 .hero-copy{position:absolute;left:7.55%;width:min(42.5vw,77vh,835px);top:50.4%;transform:translateY(-50%);white-space:nowrap}
 h1{position:relative;width:103%;margin-left:-3%;animation:lockup .8s var(--pop) both}
 h1 img{width:100%;height:auto;filter:drop-shadow(0 11px 19px #1507217d)}
@@ -482,3 +486,25 @@ dialog::backdrop{background:#080419d9;backdrop-filter:blur(10px)}
 @media(max-height:580px) and (orientation:landscape) and (min-width:641px){.cast{top:89%}}
 
 .hero.away *,.hero.away *:before,.hero.away *:after{animation-play-state:paused!important}
+
+/* 在竖屏保留角色名，把点按区域让给旋转展台。 */
+@media(max-width:720px) and (orientation:portrait){
+ .platform{height:min(46%,96vw)}
+ .cast-name{display:block;position:absolute;left:50%;top:calc(min(clamp(151px,21.7svh,234px),45vw) + 22px);transform:translateX(-50%);background:#201341b0;border:1px solid #fff3;border-radius:24px;line-height:1;padding:5px 15px}
+ #heroName{font-size:15px}
+ #heroRole{font-size:12px;vertical-align:1px;margin-left:8px}
+ #dots{display:none}
+ .hero-copy p{font-size:min(3.18vw,1.64svh);white-space:normal;text-wrap:balance}
+}
+@media(max-width:720px){
+ #tiers:not([hidden]){display:grid;width:100%;grid-template-columns:repeat(4,minmax(0,1fr));gap:3px;margin:6px 0}
+ #tiers button{padding:2px 0}
+ #guideTabs{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:2px;mask:none;-webkit-mask:none}
+ #guideTabs button{font-size:clamp(12px,3.4vw,14px);margin:0}
+}
+@media(max-width:900px) and (orientation:landscape){
+ #dots{gap:5px;margin-top:4px}
+ #dots button{width:33px;height:33px;border-radius:9px}
+ #heroName{font-size:15px}#heroRole{font-size:12px;vertical-align:1px}
+}
+@media(max-height:490px){#dots{display:none}}
